@@ -79,7 +79,8 @@ test.describe('Workout flow', () => {
     await page.getByRole('button', { name: '+15 с' }).click();
     await expect(page.getByText('из 1:1')).toBeVisible();
     await expect(page.getByText('Дальше · подход 2 из 2')).toBeVisible();
-    await expect(page.getByText('50 кг × 10')).toBeVisible();
+    // weight and reps changed in the set carry over to the next one, like the rest timer
+    await expect(page.getByText('52,5 кг × 11')).toBeVisible();
 
     // «Свернуть»: out to the app, the bar counts the rest down and brings the workout back
     await page.getByRole('button', { name: 'Свернуть тренировку' }).click();
@@ -97,7 +98,8 @@ test.describe('Workout flow', () => {
     await page.getByRole('button', { name: 'Пропустить отдых' }).click();
     await expect(page.getByText('Упражнение 1 из 3 · подход 2 из 2')).toBeVisible();
     await expect(page.getByText('52,5 × 11 ✓')).toBeVisible();
-    await expect(weight(page)).toHaveValue('50');
+    await expect(weight(page)).toHaveValue('52,5');
+    await expect(reps(page)).toHaveValue('11');
 
     // the exercise's info from its card
     await page.getByRole('button', { name: 'Об упражнении: Жим штанги лёжа' }).click();

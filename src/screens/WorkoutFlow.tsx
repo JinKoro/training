@@ -58,13 +58,25 @@ function Flow({ workout }: { workout: Workout }) {
     reps: Math.max(...e.sets.map((s) => s.plannedReps), 0), w: e.sets.map((s) => s.plannedWeight),
   })), [workout]);
 
-  /** Next set's fields. No planned weight (calibration): the weight of this exercise's last done set carries over. */
-  const at = useCallback((ei: number, si: number, log?: LogSet[][]) => {
+  /** Weight and reps proposed for a set not done yet. Like the rest timer, what was changed in this exercise's last done
+   *  set carries over to its next sets: the weight by the same change against the plan (a 60 → 70 → 80 plan done 65 at
+   *  the first set goes on 75, 85), the reps as done. No planned weight (calibration): the last done weight itself. */
+  const carry = useCallback((ei: number, si: number, log?: LogSet[][]): { w: number | null; r: number } => {
     const e = EX[ei];
-    const pw = e.w[Math.min(si, e.w.length - 1)];
-    const last = log?.[ei]?.[log[ei].length - 1];
-    return { ei, si, w: pw != null ? show(pw) : last && last.w > 0 ? show(last.w) : '', r: String(e.reps) };
+    const plan = (j: number) => e.w[Math.min(j, e.w.length - 1)];
+    const done = log?.[ei] ?? [];
+    const li = Math.min(si, done.length) - 1;
+    const last = li >= 0 ? done[li] : undefined;
+    const pw = plan(si), lp = plan(li);
+    const w = !last ? pw : pw == null ? (last.w > 0 ? last.w : null) : lp == null ? pw : Math.max(0, Math.round((pw + last.w - lp) * 100) / 100);
+    return { w, r: last && e.type !== 'time' ? last.r : e.reps };
   }, [EX]);
+
+  /** Next set's fields. */
+  const at = useCallback((ei: number, si: number, log?: LogSet[][]) => {
+    const c = carry(ei, si, log);
+    return { ei, si, w: c.w != null ? show(c.w) : '', r: String(c.r) };
+  }, [carry]);
 
   const initial = useMemo<St>(() => {
     const log: LogSet[][] = workout.exercises.map((e) => e.sets.filter((s) => s.completedAt !== null && s.reps !== null).map((s) => ({ w: s.weight ?? 0, r: s.reps ?? 0 })));
@@ -114,8 +126,8 @@ function Flow({ workout }: { workout: Workout }) {
       const st = sRef.current;
       const x = EX[st.ei];
       const restLeft = st.restEndsAt ? Math.max(0, (st.restEndsAt - Date.now()) / 1000) : 0;
-      const pw = x.w[Math.min(st.si, x.w.length - 1)];
-      const text = `Дальше: ${x.name}, подход ${st.si + 1} из ${x.w.length}${pw != null ? ` · ${showKg(pw)} кг × ${x.reps}` : ''}`;
+      const c = carry(st.ei, st.si, st.log);
+      const text = `Дальше: ${x.name}, подход ${st.si + 1} из ${x.w.length}${c.w != null ? ` · ${showKg(c.w)} кг × ${c.r}` : ''}`;
       void remindStart(restLeft + REMIND_AFTER, text, `./#/workout/${workout.id}`);
     }, 1500);
     return () => clearTimeout(t);
@@ -257,7 +269,10 @@ function Flow({ workout }: { workout: Workout }) {
     if (!R) { setS({ ...st, log, screen: 'set', ...at(st.ei, Math.min(st.si + 1, EX[st.ei].w.length - 1), log) }); return; }
     // The rest kept running while the set was edited: if it is over, straight to the next set.
     const restOver = R.screen === 'rest' && (!st.restEndsAt || st.restEndsAt <= Date.now());
-    setS({ ...st, log, screen: restOver ? 'set' : R.screen, ei: R.ei, si: R.si, w: R.w, r: R.r, ret: null, restEndsAt: restOver ? null : st.restEndsAt });
+    // The edit carries over to the set waiting next, unless its numbers were already typed by hand.
+    const was = at(R.ei, R.si, st.log);
+    const nw = R.screen !== 'edit' && R.w === was.w && R.r === was.r ? at(R.ei, R.si, log) : R;
+    setS({ ...st, log, screen: restOver ? 'set' : R.screen, ei: R.ei, si: R.si, w: nw.w, r: nw.r, ret: null, restEndsAt: restOver ? null : st.restEndsAt });
   };
 
   const endRest = () => { void pushStop(); goTo({ screen: 'set', restEndsAt: null, left: 0 }); };
@@ -395,7 +410,8 @@ function Flow({ workout }: { workout: Workout }) {
         <div style={{ borderTop: '1px solid rgba(255,255,255,.35)' }}>
           {e.w.map((pw, j) => {
             const l = s.log[s.ei][j];
-            const v = editing && j === s.si ? `${show(w)} × ${r} · правка` : l ? `${show(l.w)} × ${l.r} ✓` : j === s.si ? `${show(w)} × ${r} · сейчас` : `${pw == null ? '—' : show(pw)} × ${e.reps}`;
+            const c = l || j === s.si ? null : carry(s.ei, j, s.log);
+            const v = editing && j === s.si ? `${show(w)} × ${r} · правка` : l ? `${show(l.w)} × ${l.r} ✓` : j === s.si ? `${show(w)} × ${r} · сейчас` : `${c?.w == null ? '—' : show(c.w)} × ${c?.r ?? e.reps}`;
             return <div key={j} className="between" style={{ padding: '7px 0', borderBottom: '1px solid rgba(255,255,255,.2)', fontWeight: 700, opacity: l || j === s.si ? 1 : 0.55 }}><span>Подход {j + 1}</span><span>{v}</span></div>;
           })}
         </div>
@@ -412,7 +428,7 @@ function Flow({ workout }: { workout: Workout }) {
     const deg = s.total ? Math.round((left / s.total) * 360) : 0;
     const ne = EX[s.ei];
     const startedEx = s.log[s.ei].length > 0;
-    const pw = ne.w[Math.min(s.si, ne.w.length - 1)];
+    const nc = carry(s.ei, s.si, s.log);
     body = (
       <>
         <div style={{ fontWeight: 700, fontSize: 17 }}>Отдых</div>
@@ -431,7 +447,7 @@ function Flow({ workout }: { workout: Workout }) {
           <div className="grow">
             <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.85 }}>{startedEx || s.si > 0 ? `Дальше · подход ${s.si + 1} из ${ne.w.length}` : `Дальше · упражнение ${s.ei + 1} из ${EX.length}`}</div>
             <div style={{ fontWeight: 800, fontSize: 17 }}>{ne.name}</div>
-            <div style={{ fontSize: 13, fontWeight: 700 }}>{pw == null ? '' : `${showKg(pw)} кг × `}{ne.reps}</div>
+            <div style={{ fontSize: 13, fontWeight: 700 }}>{nc.w == null ? '' : `${showKg(nc.w)} кг × `}{nc.r}</div>
           </div>
           <span aria-hidden="true" style={{ fontWeight: 800, fontSize: 22 }}>›</span>
         </button>
