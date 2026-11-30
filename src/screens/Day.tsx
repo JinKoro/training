@@ -62,6 +62,8 @@ export function DayScreen({ date }: { date?: string }) {
   const title = dayTitle(rows, exById, wdName);
   const sets = rows.reduce((a, r) => a + r.sets, 0);
   const minutes = planMinutes(rows, exById);
+  // A later day only shows its plan: the workout starts on its day (or is moved to today from the week).
+  const later = d > today() && !existing;
 
   const start = async () => {
     if (busy !== null) return;
@@ -77,7 +79,7 @@ export function DayScreen({ date }: { date?: string }) {
   };
 
   return (
-    <Screen className="fixed-cta">
+    <Screen className={later ? undefined : 'fixed-cta'}>
       <div className="between">
         <a className="link" href={wide ? '#/workouts' : `#/week/${weekOffset}`}>‹ {wide ? 'Тренировки' : 'Неделя'}</a>
         {program ? <a className="link" href={`#/program/${program.id}/edit`}>Изменить</a> : null}
@@ -88,7 +90,7 @@ export function DayScreen({ date }: { date?: string }) {
           <div className="muted" style={{ fontSize: 14, fontWeight: 700 }}>{wdName}{planned ? ` · неделя ${planned.week} программы` : ''}</div>
           <h1 className="display a-h" style={{ fontSize: 24 }}>{planned ? title : 'Тренировки нет'}</h1>
         </div>
-        {wide && planned && rows.length ? <button className="btn blue" style={{ height: 48, borderRadius: 18 }} onClick={start} aria-busy={busy === 'day'}>{busy === 'day' ? <Spinner /> : existing ? (existing.status === 'finished' ? 'Итог ›' : 'Продолжить') : 'Начать тренировку'}</button> : null}
+        {wide && planned && rows.length && !later ? <button className="btn blue" style={{ height: 48, borderRadius: 18 }} onClick={start} aria-busy={busy === 'day'}>{busy === 'day' ? <Spinner /> : existing ? (existing.status === 'finished' ? 'Итог ›' : 'Продолжить') : 'Начать тренировку'}</button> : null}
       </div>
       {planned && rows.length ? (
         <>
@@ -128,7 +130,8 @@ export function DayScreen({ date }: { date?: string }) {
             !showOthers ? <button className="btn sec" style={{ height: 'auto', minHeight: 48, padding: '12px 16px', borderRadius: 18, fontSize: 15, lineHeight: 1.25, textAlign: 'center', alignSelf: wide ? 'flex-start' : 'stretch' }} onClick={() => setShowOthers(true)}>Другие тренировки недели</button>
               : <><span className="label">Другие тренировки этой недели</span>{othersList}</>
           ) : null}
-          {!wide ? (
+          {later ? <div className="muted" style={{ fontSize: 14, fontWeight: 700, textAlign: 'center' }}>Начать можно в день тренировки</div> : null}
+          {!wide && !later ? (
             <div className="fixed-bottom">
               <button className="btn big blue" style={{ height: 60 }} onClick={start} aria-busy={busy === 'day'}>
                 {busy === 'day' ? <Spinner /> : existing ? (existing.status === 'finished' ? 'Итог ›' : 'Продолжить') : 'Начать'}

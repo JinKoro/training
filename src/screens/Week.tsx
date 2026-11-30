@@ -33,12 +33,16 @@ export const joinDays = (idx: number[]) => {
   return n.length <= 1 ? n.join('') : `${n.slice(0, -1).join(', ')} и ${n[n.length - 1]}`;
 };
 
+/** The day picked on the week, kept while the app is open: back from a day's plan lands on the same day. */
+let lastSel: { start: string; sel: number } | null = null;
+
 export function WeekScreen({ offset }: { offset: number }) {
   const { programs, wide, exById } = useApp();
   const start = addDays(weekStart(today()), offset * 7);
   const days = useMemo(() => weekDays(start), [start]);
   const data = useDays(days);
-  const [sel, setSel] = useState<number | null>(null);
+  const [sel, setSelState] = useState<number | null>(() => (lastSel?.start === start ? lastSel.sel : null));
+  const setSel = (k: number | null) => { lastSel = k === null ? null : { start, sel: k }; setSelState(k); };
   const [busy, setBusy] = useState(false);
   const touch = useRef<number | null>(null);
   const setOffset = (o: number) => { setSel(null); go('week', o); };
@@ -291,9 +295,8 @@ export function WorkoutCard({ d, calendar, canTrain, from = 'calendar', move }: 
     if (!calendar) btn = { text: 'Календарь ›', href: `#/calendar/${d.date}` };
   } else {
     sub = d.planned?.rows.length ? `${movedFrom ?? 'по плану'} · ~ ${planMinutes(d.planned.rows, exById)} мин` : 'по плану';
-    // the plan of the week this day belongs to, not the current one
-    const pw = program ? programWeek(program, d.date) : null;
-    btn = { text: calendar ? 'Открыть план' : 'План ›', href: program ? `#/program/${program.id}${pw ? `/week/${pw}` : ''}` : '#/sport' };
+    // this very session: its exercises with sets, reps and weights (the day screen, without «Начать» before its day)
+    btn = { text: calendar ? 'Открыть план' : 'План ›', href: d.planned ? `#/day/${d.date}` : program ? `#/program/${program.id}` : '#/sport' };
   }
   return (
     <div className="card col a-in" style={{ gap: 12 }}>
