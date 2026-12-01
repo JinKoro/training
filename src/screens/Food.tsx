@@ -168,9 +168,12 @@ export function FoodScreen({ date }: { date?: string }) {
           {nn ? null : <span className="sub" style={{ whiteSpace: 'nowrap' }}>{fmt(normK)} · {info.isTraining ? 'тренировка' : 'отдых'}</span>}
           {[0, 1, 2].map((i) => {
             const o = !nn && eaten[i] > info.norm[i] + 3;
+            // What is left of the plan (grey «· ещё 44»), or by how much it is over (red «· +8»); nothing when about met.
+            const left = info.norm[i] - Math.round(eaten[i]);
+            const tail = nn ? null : o ? `· +${-left}` : left > 0 ? `· ещё ${left}` : null;
             return (
               <div key={i} className="col" style={{ gap: 4 }}>
-                <div className="between" style={{ fontSize: 14 }}><b>{NAMES[i]}</b><span className="num" style={{ color: o ? 'var(--warnT)' : 'var(--ink)' }}>{nn ? `${Math.round(eaten[i])} г` : `${Math.round(eaten[i])} / ${info.norm[i]}`}</span></div>
+                <div className="between" style={{ fontSize: 14, alignItems: 'baseline' }}><b>{NAMES[i]}</b><span className="num" style={{ color: o ? 'var(--warnT)' : 'var(--ink)', whiteSpace: 'nowrap' }}>{nn ? `${Math.round(eaten[i])} г` : `${Math.round(eaten[i])} / ${info.norm[i]}`}{tail ? <span style={{ fontSize: 12, fontWeight: 700, color: o ? undefined : 'var(--muted)' }}> {tail}</span> : null}</span></div>
                 <div className="bar" style={{ height: 7, ...(nn ? { visibility: 'hidden' } : {}) }}><i className="a-fill" style={{ width: `${Math.min(100, (eaten[i] / (info.norm[i] || 1)) * 100)}%`, background: COLORS[i] }} /></div>
               </div>
             );
