@@ -408,6 +408,8 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
   const [menu, setMenu] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [ov, setOv] = useState<OwnVals | null>(null);
+  // A dish: weight of the current batch once cooked
+  const [batch, setBatch] = useState<string | null>(null);
   const { me } = useApp();
   const it = q.data?.product ?? q.data?.dish;
   const removeProduct = async () => {
@@ -429,6 +431,7 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
   useEffect(() => {
     if (it && last.data && grams === null) setGrams(String(Math.round(last.data.grams ?? it.portionG ?? 100)));
   }, [it, last.data, grams]);
+  useEffect(() => { if (it?.cookedWeight && batch === null) setBatch(String(Math.round(it.cookedWeight))); }, [it, batch]);
   if (q.error) return <Screen className="modal"><ErrorBox error={q.error} retry={q.reload} /></Screen>;
   if (!it || grams === null) return <Screen className="modal"><Skeleton n={3} /></Screen>;
   const g = Number(grams) || 0;
@@ -436,22 +439,32 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
   const step = piece ?? 50;
   // «Свои ккал и БЖУ»: per 100 g, only for this entry (a label in the library can be wrong); the product stays as it is.
   const { ok: ovOk, vals: ovVals } = ownCheck(ov);
-  const eff: FoodItem = ovVals ? { ...it, ...ovVals } : it;
-  const ovChanged = !!ov && ovOk && (eff.protein !== it.protein || eff.fat !== it.fat || eff.carbs !== it.carbs || kcal100(eff) !== kcal100(it));
+  const isDish = it.type === 'dish';
+  const batchOn = isDish && !ing && !!it.cookedWeight && batch !== null;
+  const batchG = batchOn ? n(batch!) : 0;
+  const batchBad = batchOn && !(batchG >= 1 && batchG <= 20000);
+  const batchNew = batchOn && !batchBad && Math.abs(batchG - it.cookedWeight!) >= 0.5;
+  const k = batchNew ? it.cookedWeight! / batchG : 1;
+  const base: FoodItem = batchNew ? { ...it, protein: it.protein * k, fat: it.fat * k, carbs: it.carbs * k, kcal: it.kcal == null ? it.kcal : it.kcal * k, cookedWeight: batchG } : it;
+  const eff: FoodItem = ovVals ? { ...base, ...ovVals } : base;
+  const ovChanged = !!ov && ovOk && (eff.protein !== base.protein || eff.fat !== base.fat || eff.carbs !== base.carbs || kcal100(eff) !== kcal100(base));
   const m100 = per100(eff).map((x) => (x * g) / 100) as [number, number, number];
   // an admin may change or delete any product of the shared library, like their own
   // a dish is always the user's own: «⋯» changes or deletes it too
   const own = !ing && (it.type === 'dish' || (it.createdBy === me.user.id || me.user.role === 'admin'));
-  const isDish = it.type === 'dish';
   const add = async () => {
-    if (g < 1 || g > 5000 || busy || !ovOk) return;
+    if (g < 1 || g > 5000 || busy || !ovOk || batchBad) return;
     if (ing) { ing.onAdd(it, g); return; }
     setBusy(true);
+    // a new batch weight is saved first, so the entry counts with it
+    const kept = batchNew
+      ? api('PUT', `/dishes/${it.id}/cooked`, { cookedWeight: batchG }).then(() => { forget(`/dishes/${it.id}`); invalidate('/dishes'); })
+      : Promise.resolve();
     // Optimistic: go back at once, the request finishes in the background (an error still shows a toast).
-    api('POST', '/diary', {
+    kept.then(() => api('POST', '/diary', {
       date: d, meal: m, itemType: it.type, itemId: it.id, grams: g, portions: it.portionG && Math.abs(g / it.portionG - Math.round(g / it.portionG)) < 1e-6 && Math.round(g / it.portionG) > 0 ? Math.round(g / it.portionG) : null,
       ...(ovChanged ? { custom: { protein: eff.protein, fat: eff.fat, carbs: eff.carbs, kcal: eff.kcal } } : {}),
-    })
+    }))
       .then(() => invalidate('/diary', '/food/recent'))
       .catch((e) => toast(errText(e)));
     toast(`${it.name} — ${MEAL_IN[m]}`);
@@ -459,7 +472,9 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
     // Back to where it was picked (search, recent, library...) rather than to the day.
     if (cameFromAdd) { cameFromAdd = false; history.back(); } else go('food', d, 'add', m);
   };
-  const chips: [string, number][] = [['100 г', 100], ['150 г', 150], ['200 г', 200], ...(it.portionG ? [['порция', it.portionG] as [string, number]] : [])];
+  const wholeG = batchOn && !batchBad ? batchG : it.cookedWeight;
+  const whole = isDish && !ing && wholeG && wholeG <= 5000 ? Math.round(wholeG) : null;
+  const chips: [string, number][] = [['100 г', 100], ['150 г', 150], ['200 г', 200], ...(it.portionG ? [['порция', it.portionG] as [string, number]] : []), ...(whole ? [['всё блюдо', whole] as [string, number]] : [])];
   return (
     <Screen className="modal fixed-cta">
       <Sheet open={menu} onClose={() => setMenu(false)} label={isDish ? 'Блюдо' : 'Продукт'}>
@@ -491,8 +506,20 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
         <h1 className="display" style={{ fontSize: 24 }}>{it.name}</h1>
         <span className="muted" style={{ fontSize: 14 }}>{it.type === 'dish' ? 'своё блюдо' : 'Общая библиотека'}</span>
       </div>
+      {batchOn ? (
+        <section className="card col" style={{ gap: 8, padding: '12px 14px 14px' }}>
+          <label htmlFor="dish-batch" className="label">Сколько получилось готового, г</label>
+          <input id="dish-batch" className="input" inputMode="decimal" value={batch!} onChange={(e) => setBatch(e.target.value)} aria-invalid={batchBad} aria-describedby="dish-batch-hint"
+            style={{ height: 48, borderRadius: 12, fontWeight: 800, background: 'var(--bg)', borderColor: batchBad ? 'var(--warn)' : 'transparent' }} />
+          <span id="dish-batch-hint" className="sub" style={{ lineHeight: 1.4 }}>
+            {batchBad ? 'От 1 до 20 000 г'
+              : batchNew ? `Новая варка: ${fmt(batchG)} г вместо ${fmt(it.cookedWeight!)} г. Запомним до следующей, уже записанное не изменится.`
+                : 'Сварили заново? Взвесьте всё блюдо и впишите — ккал и БЖУ пересчитаются в пропорции.'}
+          </span>
+        </section>
+      ) : null}
       <div className="col" style={{ alignItems: 'center', gap: 8 }}>
-        <span className="muted" style={{ fontWeight: 700 }}>Сколько граммов</span>
+        <span className="muted" style={{ fontWeight: 700 }}>{batchOn ? 'Сколько граммов готового съели' : 'Сколько граммов'}</span>
         <div className="row" style={{ gap: 16 }}>
           <button aria-label="Меньше" onClick={() => setGrams(String(Math.max(0, g - step)))} style={{ width: 52, height: 52, borderRadius: 26, background: 'var(--card)', fontSize: 22, fontWeight: 800 }}>−</button>
           <div style={{ minWidth: 140, display: 'flex', justifyContent: 'center' }}>
@@ -515,7 +542,7 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
           <MealChips value={tags ?? it.meals ?? MEALS} onChange={(v) => void saveTags(v)} />
         </div>
       ) : null}
-      <div className="fixed-bottom"><button className="btn big" disabled={busy || g < 1 || g > 5000 || !ovOk} onClick={add}>{ing ? 'Добавить в блюдо' : `Добавить ${MEAL_IN[m]}`}</button></div>
+      <div className="fixed-bottom"><button className="btn big" disabled={busy || g < 1 || g > 5000 || !ovOk || batchBad} onClick={add}>{ing ? 'Добавить в блюдо' : `Добавить ${MEAL_IN[m]}`}</button></div>
     </Screen>
   );
 }
@@ -764,7 +791,8 @@ export function ProductNewScreen({ date, meal, barcode }: { date?: string; meal?
 /** A dish ingredient: the product (or dish), raw grams, and optional own kcal/macros per 100 g for this dish only. */
 type Own = { protein: number; fat: number; carbs: number; kcal: number };
 interface Ing { product: FoodItem; grams: string; own?: Own }
-interface DishDraft { name: string; ings: Ing[]; meals: Meal[] }
+/** cooked: weight after cooking; «» = the raw weight. */
+interface DishDraft { name: string; ings: Ing[]; meals: Meal[]; cooked: string }
 type DishView = { at: 'form' } | { at: 'search' } | { at: 'item'; id: number };
 
 /**
@@ -776,13 +804,15 @@ export function DishNewScreen({ date, meal, from, editId }: { date?: string; mea
   const fromMeal = from === 'from-meal';
   const editing = from === 'edit' && !!editId;
   const day = useQuery<{ entries: Entry[] }>(fromMeal ? `/diary?from=${d}&to=${d}` : null);
-  const [draft, setDraft] = useState<DishDraft | null>(fromMeal || editing ? null : { name: '', ings: [], meals: MEALS });
+  const [draft, setDraft] = useState<DishDraft | null>(fromMeal || editing ? null : { name: '', ings: [], meals: MEALS, cooked: '' });
   // «Изменить» on a dish: the form opens filled in with its name, ingredients (raw grams, own values) and meals.
   const cur = useQuery<{ dish: FoodItem; ingredients: { product: FoodItem; grams: number; custom: Own | null }[] }>(editing ? `/dishes/${editId}/ingredients` : null);
   useEffect(() => {
     if (draft || !cur.data) return;
     const { dish, ingredients } = cur.data;
-    setDraft({ name: dish.name, meals: dish.meals ?? MEALS,
+    const raw = ingredients.reduce((a, x) => a + x.grams, 0);
+    const cooked = dish.cookedWeight && Math.abs(dish.cookedWeight - raw) >= 0.5 ? String(Math.round(dish.cookedWeight)) : '';
+    setDraft({ name: dish.name, meals: dish.meals ?? MEALS, cooked,
       ings: ingredients.map((x) => ({ product: x.product, grams: String(Math.round(x.grams * 10) / 10), ...(x.custom ? { own: x.custom } : {}) })) });
   }, [draft, cur.data]);
   useEffect(() => {
@@ -800,7 +830,7 @@ export function DishNewScreen({ date, meal, from, editId }: { date?: string; mea
         } catch { /* fall back to the entry's numbers */ }
       }
       return { product: item, grams };
-    })).then((ings) => { if (!off) setDraft({ name: '', ings: ings.filter((x): x is Ing => !!x), meals: [m] }); });
+    })).then((ings) => { if (!off) setDraft({ name: '', ings: ings.filter((x): x is Ing => !!x), meals: [m], cooked: '' }); });
     return () => { off = true; };
   }, [draft, day.data, m]);
   // Each «+» starts a fresh search (no old text, «Недавние»); back from the weight screen keeps it.
@@ -853,7 +883,7 @@ const effOf = (i: Ing): Per100 => (i.own ? { ...i.product, ...i.own } : i.produc
 
 /**
  * The dish form: name, ingredients (raw weight; a tap opens the weight sheet), totals of the whole dish, meal tags.
- * The dish is stored per 100 g of the sum of the raw weights.
+ * The dish is stored per 100 g of the cooked dish: its weight after cooking if typed, else the sum of the raw weights.
  */
 function DishForm({ title, cancel, draft, setDraft, onAddIngredient, onSaved, editId }: {
   title: string; cancel: string; draft: DishDraft; setDraft: (f: (d: DishDraft | null) => DishDraft | null) => void; onAddIngredient: () => void; onSaved: (d: FoodItem) => void;
@@ -864,20 +894,22 @@ function DishForm({ title, cancel, draft, setDraft, onAddIngredient, onSaved, ed
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState<number | null>(null);
   const [ig, setIg] = useState('');
-  const { name, ings, meals } = draft;
+  const { name, ings, meals, cooked } = draft;
   const patch = (p: Partial<DishDraft>) => setDraft((x) => x && { ...x, ...p });
   const gOf = (i: Ing) => n(i.grams) || 0;
   const totalW = ings.reduce((a, i) => a + gOf(i), 0);
   const tot = ings.reduce<[number, number, number]>((a, i) => { const x = X3(effOf(i), gOf(i)); return [a[0] + x[0], a[1] + x[1], a[2] + x[2]]; }, [0, 0, 0]);
   const totK = ings.reduce((a, i) => a + kcalAt(effOf(i), gOf(i)), 0);
-  const valid = name.trim().length >= 2 && ings.length > 0 && ings.every((i) => gOf(i) >= 1 && gOf(i) <= 5000) && totalW <= 20000;
+  const cookedG = cooked.trim() ? n(cooked) : null;
+  const cookedBad = cookedG !== null && !(cookedG >= 1 && cookedG <= 20000);
+  const dishW = cookedG !== null && !cookedBad ? cookedG : totalW;
+  const valid = name.trim().length >= 2 && ings.length > 0 && ings.every((i) => gOf(i) >= 1 && gOf(i) <= 5000) && totalW <= 20000 && !cookedBad;
   const save = async () => {
     if (!valid || busy) return;
     setBusy(true);
     try {
-      // No cooked weight to type any more: the dish weighs what its raw ingredients weigh.
       const { dish } = await api<{ dish: FoodItem }>(editId ? 'PUT' : 'POST', editId ? `/dishes/${editId}` : '/dishes', {
-        name: name.trim(), cookedWeight: totalW, meals,
+        name: name.trim(), cookedWeight: dishW, meals,
         ingredients: ings.map((i) => (i.product.type === 'dish' ? { dishId: i.product.id, grams: gOf(i) }
           : { productId: i.product.id, grams: gOf(i), ...(i.own ? { custom: i.own } : {}) })),
       });
@@ -927,13 +959,25 @@ function DishForm({ title, cancel, draft, setDraft, onAddIngredient, onSaved, ed
           ))}
         </section>
         <div className="a-in" style={{ background: 'var(--hero)', color: 'var(--onHero)', borderRadius: 22, padding: 14 }}>
-          <b>Всё блюдо · {fmt(totalW)} г</b>
+          <b>Всё блюдо · {fmt(totalW)} г{cookedG !== null && !cookedBad ? ' сырых продуктов' : ''}</b>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', marginTop: 8 }}>
             {[totK, ...tot].map((v, i) => (
               <div key={i}><div className="display num" style={{ fontSize: 20 }}>{fmt(v)}</div><div style={{ fontSize: 13, fontWeight: 700 }}>{['ккал', 'белки', 'жиры', 'углев.'][i]}</div></div>
             ))}
           </div>
         </div>
+        <section className="card col a-in" style={{ gap: 8, padding: '14px 16px 16px' }}>
+          <label htmlFor="dish-cooked" className="label">Сколько получилось готового, г</label>
+          <input id="dish-cooked" className="input" inputMode="decimal" value={cooked} onChange={(e) => patch({ cooked: e.target.value })}
+            placeholder={totalW ? fmt(totalW) : 'например, 600'} aria-invalid={cookedBad} aria-describedby="dish-cooked-hint"
+            style={{ height: 50, borderRadius: 12, fontWeight: 800, background: 'var(--bg)', borderColor: cookedBad ? 'var(--warn)' : 'transparent' }} />
+          <span id="dish-cooked-hint" className="sub" style={{ lineHeight: 1.4 }}>
+            {cookedBad ? 'От 1 до 20 000 г'
+              : cookedG !== null && totalW > 0
+                ? <>100 г готового блюда — <b style={{ color: 'var(--ink)' }}>{fmt((totK * 100) / dishW)} ккал</b> · {macroLine(tot.map((x) => (x * 100) / dishW) as [number, number, number])}. Сколько бы граммов ни съели, ккал и БЖУ посчитаются в той же пропорции.</>
+                : 'Взвесьте всё блюдо после готовки: вода выкипает или впитывается. Каждая варка весит по-своему — новый вес впишете, когда будете добавлять блюдо в дневник. Без веса считаем по сырым продуктам.'}
+          </span>
+        </section>
         <div className="col" style={{ gap: 6 }}><span className="label">Приёмы пищи</span><MealChips value={meals} onChange={(v) => patch({ meals: v })} /></div>
         {!wide ? done : null}
       </div>

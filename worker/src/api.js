@@ -1024,6 +1024,15 @@ export async function handleApi(request, env, path) {
       ]);
       return ok({ dish: await itemFor(env, uid, 'dish', id) });
     }
+    // A new batch: the same totals over its cooked weight. Logged entries keep their numbers.
+    if (seg.length === 3 && seg[2] === 'cooked' && method === 'PUT') {
+      const id = num(seg[1], 'id', { min: 1, int: true });
+      await itemFor(env, uid, 'dish', id);
+      const w = num((await readJson(request)).cookedWeight, 'cookedWeight', { min: 1, max: 20000 });
+      await env.DB.prepare(`UPDATE dishes SET protein = protein * cooked_weight_g / ?1, fat = fat * cooked_weight_g / ?1, carbs = carbs * cooked_weight_g / ?1,
+        kcal = CASE WHEN kcal IS NULL THEN NULL ELSE kcal * cooked_weight_g / ?1 END, cooked_weight_g = ?1 WHERE id = ?2 AND user_id = ?3`).bind(w, id, uid).run();
+      return ok({ dish: await itemFor(env, uid, 'dish', id) });
+    }
     // Delete a dish: its ingredients go with it, diary entries keep their copy (the dish link is cleared).
     if (seg.length === 2 && method === 'DELETE') {
       const id = num(seg[1], 'id', { min: 1, int: true });

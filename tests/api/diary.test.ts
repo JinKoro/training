@@ -21,6 +21,22 @@ describe('dishes', () => {
     expect((await a.get('/dishes')).body.dishes[0].id).toBe(d.id);
   });
 
+  it('a new batch: PUT cooked spreads the same totals over its weight; logged entries keep theirs', async () => {
+    const d = (await a.post('/dishes', { name: 'Макароны партия', cookedWeight: 200, ingredients: [{ productId: prod.id, grams: 100 }] })).body.dish;
+    close(d.protein, 10); close(d.kcal, 100);
+    const e1 = (await a.post('/diary', { date: TODAY, meal: 'lunch', itemType: 'dish', itemId: d.id, grams: 100 })).body.entry;
+    const r = await a.put(`/dishes/${d.id}/cooked`, { cookedWeight: '250' });
+    expect(r.status).toBe(200);
+    expect(r.body.dish.cookedWeight).toBe(250);
+    close(r.body.dish.protein, 8); close(r.body.dish.fat, 4); close(r.body.dish.kcal, 80);
+    const e2 = (await a.post('/diary', { date: TODAY, meal: 'dinner', itemType: 'dish', itemId: d.id, grams: 100 })).body.entry;
+    close(e2.protein, 8);
+    const day = (await a.get(`/diary?from=${TODAY}&to=${TODAY}`)).body.entries;
+    close(day.find((x: any) => x.id === e1.id).protein, 10);
+    expect((await a.put(`/dishes/${d.id}/cooked`, { cookedWeight: 0 })).status).toBe(400);
+    expect((await b.put(`/dishes/${d.id}/cooked`, { cookedWeight: 300 })).status).toBe(404);
+  });
+
   it('a dish as an ingredient is expanded into its products, scaled to the grams used', async () => {
     const inner = (await a.post('/dishes', { name: 'Основа', cookedWeight: 50, ingredients: [{ productId: prod.id, grams: 100 }] })).body.dish;
     const r = await a.post('/dishes', { name: 'Сборное', cookedWeight: 100, ingredients: [{ dishId: inner.id, grams: 25 }] });
