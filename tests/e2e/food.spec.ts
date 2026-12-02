@@ -185,7 +185,6 @@ test.describe('Food diary', () => {
     const done = page.getByRole('button', { name: 'Готово' });
     await expect(done).toBeDisabled();
     await expect(page.getByPlaceholder('Например, омлет с сыром')).toBeVisible();
-    await expect(page.locator('#dish-cooked-hint')).toContainText('Без веса считаем по сырым продуктам');
     await page.getByLabel('Название').fill('Гречка с курицей');
     const ings = page.getByRole('region', { name: 'Ингредиенты' });
     const ing = (n: string) => ings.locator('button.row', { hasText: n });
@@ -246,40 +245,27 @@ test.describe('Food diary', () => {
     await page.getByRole('button', { name: 'Добавить Куриная грудка' }).click();
     await expect(total).toContainText('Всё блюдо · 310 г');
 
-    // cooked weight
-    const cooked = page.getByLabel('Сколько получилось готового, г');
-    await expect(cooked).toHaveAttribute('placeholder', '310');
-    await cooked.fill('0');
-    await expect(done).toBeDisabled();
-    await expect(page.locator('#dish-cooked-hint')).toHaveText('От 1 до 20 000 г');
-    await cooked.fill('248');
-    await expect(done).toBeEnabled();
-    await expect(total).toContainText('Всё блюдо · 310 г сырых продуктов');
-    const k100 = kOf(190, 120) / 248 * 100;
-    await expect(page.locator('#dish-cooked-hint')).toContainText(`100 г готового блюда — ${fmt(k100)} ккал`);
-
     await done.click();
     await expect(page.getByRole('heading', { name: 'Гречка с курицей' })).toBeVisible();
     await expect(page.getByText('своё блюдо', { exact: true })).toBeVisible();
     const { dishes } = await call(user.token, 'GET', '/dishes');
-    expect(dishes[0]).toMatchObject({ name: 'Гречка с курицей', cookedWeight: 248 });
+    expect(dishes[0]).toMatchObject({ name: 'Гречка с курицей', cookedWeight: 310 });
     const batch = page.getByLabel('Сколько получилось готового, г');
-    await expect(batch).toHaveValue('248');
+    await expect(batch).toHaveValue('310');
     await expect(page.locator('#dish-batch-hint')).toContainText('Сварили заново?');
+    // cooked: 310 g raw came out as 248 g
+    await batch.fill('248');
+    await expect(page.locator('#dish-batch-hint')).toContainText('Новая варка: 248 г вместо 310 г');
     await page.getByRole('button', { name: 'всё блюдо' }).click();
     await expect(page.getByLabel('Граммы')).toHaveValue('248');
     await page.getByRole('button', { name: '100 г' }).click();
-    // a new batch
-    await batch.fill('310');
-    await expect(page.locator('#dish-batch-hint')).toContainText('Новая варка: 310 г вместо 248 г');
-    const k100b = kOf(190, 120) / 310 * 100;
+    const k100b = kOf(190, 120) / 248 * 100;
     await expect(page.getByText(String(Math.round(k100b * 10) / 10).replace('.', ','), { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Добавить в ужин' }).click();
     await page.getByRole('button', { name: /Готово, добавлено/ }).click();
     await expect(entryRow(page, 'Гречка с курицей')).toContainText('своё блюдо');
     await expect(entryRow(page, 'Гречка с курицей')).toContainText(fmt(k100b));
-    expect((await call(user.token, 'GET', '/dishes')).dishes[0]).toMatchObject({ cookedWeight: 310 });
-    expect(fmt(k100)).not.toBe(fmt(k100b));
+    expect((await call(user.token, 'GET', '/dishes')).dishes[0]).toMatchObject({ cookedWeight: 248 });
 
     // a dish from what was eaten at breakfast
     await addEntry(user.token, D, 'breakfast', 'Гречка варёная', 150);
@@ -332,7 +318,6 @@ test.describe('Food diary', () => {
     await expect(page.getByLabel('Название')).toHaveValue('Обеденная каша');
     const ings = page.getByRole('region', { name: 'Ингредиенты' });
     await expect(ings.locator('button.row', { hasText: 'Гречка варёная' })).toContainText('200 г');
-    await expect(page.getByLabel('Сколько получилось готового, г')).toHaveValue('');
     await expect(page.getByRole('button', { name: 'Обед' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Завтрак' })).toHaveAttribute('aria-pressed', 'false');
     await page.getByLabel('Название').fill('Каша на весь день');

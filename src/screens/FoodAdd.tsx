@@ -791,7 +791,7 @@ export function ProductNewScreen({ date, meal, barcode }: { date?: string; meal?
 /** A dish ingredient: the product (or dish), raw grams, and optional own kcal/macros per 100 g for this dish only. */
 type Own = { protein: number; fat: number; carbs: number; kcal: number };
 interface Ing { product: FoodItem; grams: string; own?: Own }
-/** cooked: weight after cooking; «» = the raw weight. */
+/** cooked: the last batch's weight, kept on edit; «» = the raw weight. */
 interface DishDraft { name: string; ings: Ing[]; meals: Meal[]; cooked: string }
 type DishView = { at: 'form' } | { at: 'search' } | { at: 'item'; id: number };
 
@@ -900,16 +900,13 @@ function DishForm({ title, cancel, draft, setDraft, onAddIngredient, onSaved, ed
   const totalW = ings.reduce((a, i) => a + gOf(i), 0);
   const tot = ings.reduce<[number, number, number]>((a, i) => { const x = X3(effOf(i), gOf(i)); return [a[0] + x[0], a[1] + x[1], a[2] + x[2]]; }, [0, 0, 0]);
   const totK = ings.reduce((a, i) => a + kcalAt(effOf(i), gOf(i)), 0);
-  const cookedG = cooked.trim() ? n(cooked) : null;
-  const cookedBad = cookedG !== null && !(cookedG >= 1 && cookedG <= 20000);
-  const dishW = cookedG !== null && !cookedBad ? cookedG : totalW;
-  const valid = name.trim().length >= 2 && ings.length > 0 && ings.every((i) => gOf(i) >= 1 && gOf(i) <= 5000) && totalW <= 20000 && !cookedBad;
+  const valid = name.trim().length >= 2 && ings.length > 0 && ings.every((i) => gOf(i) >= 1 && gOf(i) <= 5000) && totalW <= 20000;
   const save = async () => {
     if (!valid || busy) return;
     setBusy(true);
     try {
       const { dish } = await api<{ dish: FoodItem }>(editId ? 'PUT' : 'POST', editId ? `/dishes/${editId}` : '/dishes', {
-        name: name.trim(), cookedWeight: dishW, meals,
+        name: name.trim(), cookedWeight: cooked ? n(cooked) : totalW, meals,
         ingredients: ings.map((i) => (i.product.type === 'dish' ? { dishId: i.product.id, grams: gOf(i) }
           : { productId: i.product.id, grams: gOf(i), ...(i.own ? { custom: i.own } : {}) })),
       });
@@ -959,25 +956,13 @@ function DishForm({ title, cancel, draft, setDraft, onAddIngredient, onSaved, ed
           ))}
         </section>
         <div className="a-in" style={{ background: 'var(--hero)', color: 'var(--onHero)', borderRadius: 22, padding: 14 }}>
-          <b>Всё блюдо · {fmt(totalW)} г{cookedG !== null && !cookedBad ? ' сырых продуктов' : ''}</b>
+          <b>Всё блюдо · {fmt(totalW)} г</b>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', marginTop: 8 }}>
             {[totK, ...tot].map((v, i) => (
               <div key={i}><div className="display num" style={{ fontSize: 20 }}>{fmt(v)}</div><div style={{ fontSize: 13, fontWeight: 700 }}>{['ккал', 'белки', 'жиры', 'углев.'][i]}</div></div>
             ))}
           </div>
         </div>
-        <section className="card col a-in" style={{ gap: 8, padding: '14px 16px 16px' }}>
-          <label htmlFor="dish-cooked" className="label">Сколько получилось готового, г</label>
-          <input id="dish-cooked" className="input" inputMode="decimal" value={cooked} onChange={(e) => patch({ cooked: e.target.value })}
-            placeholder={totalW ? fmt(totalW) : 'например, 600'} aria-invalid={cookedBad} aria-describedby="dish-cooked-hint"
-            style={{ height: 50, borderRadius: 12, fontWeight: 800, background: 'var(--bg)', borderColor: cookedBad ? 'var(--warn)' : 'transparent' }} />
-          <span id="dish-cooked-hint" className="sub" style={{ lineHeight: 1.4 }}>
-            {cookedBad ? 'От 1 до 20 000 г'
-              : cookedG !== null && totalW > 0
-                ? <>100 г готового блюда — <b style={{ color: 'var(--ink)' }}>{fmt((totK * 100) / dishW)} ккал</b> · {macroLine(tot.map((x) => (x * 100) / dishW) as [number, number, number])}. Сколько бы граммов ни съели, ккал и БЖУ посчитаются в той же пропорции.</>
-                : 'Взвесьте всё блюдо после готовки: вода выкипает или впитывается. Каждая варка весит по-своему — новый вес впишете, когда будете добавлять блюдо в дневник. Без веса считаем по сырым продуктам.'}
-          </span>
-        </section>
         <div className="col" style={{ gap: 6 }}><span className="label">Приёмы пищи</span><MealChips value={meals} onChange={(v) => patch({ meals: v })} /></div>
         {!wide ? done : null}
       </div>
