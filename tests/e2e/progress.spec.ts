@@ -32,10 +32,16 @@ test.describe('Progress', () => {
     // 75 (heavier) and 80 (heavier) for the bench, 10 pull-ups: 3 records in 2 exercises
     await expect(tile('Новых рекордов')).toContainText('3');
     await expect(tile('Новых рекордов')).toContainText('в 2 упражнениях');
-    const strength = page.locator('section', { has: page.getByText('Сила', { exact: true }) });
+    const strength = page.locator('section', { has: page.getByText('Топ-5 по силе', { exact: true }) });
     // max 80 × 5 = 93,5 (77,5 × 6 = 93); up from 70 × 5 = 81,5
     await expect(strength.getByRole('link', { name: /Жим штанги лёжа/ })).toContainText('93,5 кг');
     await expect(strength.getByRole('link', { name: /Жим штанги лёжа/ })).toContainText('+12 кг');
+    // the weekly volume names its numbers: this week first, another week on tap
+    const volume = page.locator('section', { has: page.getByText('Объём по неделям', { exact: true }) });
+    await expect(volume).toContainText('эта неделя');
+    await expect(volume).toContainText('865 кг'); // 80×5 + 77,5×6, done 6 days ago
+    await volume.getByRole('button', { name: /^неделя с .*: 750 кг$/ }).click(); // 75×5×2
+    await expect(volume.getByRole('button', { name: /750 кг$/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByText('Подходы на мышцы')).toBeVisible();
     await expect(page.getByText('Последние рекорды')).toBeVisible();
     await expect(page.getByRole('link', { name: /Подтягивания.*× 10 · больше повторов/ })).toBeVisible();
@@ -50,8 +56,14 @@ test.describe('Progress', () => {
     await expect(tile('Больше всего повторов')).toContainText('77,5 кг × 6');
     // 85 % of 93,5 = 79,5 -> 80 on the 2,5 kg step
     await expect(page.locator('section', { hasText: 'Рабочие веса от максимума' }).locator('div', { hasText: /^85%/ })).toContainText('80 кг');
-    await page.getByRole('button', { name: 'Лучший вес' }).click();
-    await expect(page.getByRole('img', { name: /Лучший вес: от 70 кг до 80 кг/ })).toBeVisible();
+    // two charts, each with its numbers: the heaviest set and the kg lifted per workout
+    const weight = page.locator('section', { has: page.getByText('Вес', { exact: true }) });
+    await expect(weight.getByRole('button')).toHaveCount(3);
+    await expect(weight).toContainText('80 кг'); // the latest
+    await weight.getByRole('button').first().click();
+    await expect(weight.getByRole('button').first()).toHaveAccessibleName(/: 70 кг$/);
+    const vol = page.locator('section', { has: page.getByText('Объём', { exact: true }) });
+    await expect(vol.getByRole('button').last()).toHaveAccessibleName(/: 865 кг$/);
     await expectNoLayoutProblems(page, 'progress/<bench>');
     await page.getByRole('link', { name: '‹ Назад' }).click();
     await expect(page).toHaveURL(/#\/log\/progress$/);
@@ -91,7 +103,9 @@ test.describe('Progress', () => {
     await open(page, `program/${p.id}`);
     await page.getByRole('tab', { name: 'Итоги' }).click();
     await expect(page.getByText('Неделя 2 из 4')).toBeVisible();
-    await expect(page.getByText('2 из 2 тренировок')).toBeVisible();
+    // of the whole program: 2 of its 4 days
+    await expect(page.getByText('2 из 4 тренировок')).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Сделано 2 из 4 тренировок программы, 50%' })).toBeVisible();
     await expect(page.getByText('Подходы выполнены на 100%')).toBeVisible();
     const row = page.getByRole('link', { name: /Жим штанги лёжа/ });
     await expect(row).toContainText('максимум 81,5 → 87,5 кг');
@@ -113,6 +127,6 @@ test.describe('Progress', () => {
     await page.reload(); // the workouts list is cached for a moment
     await page.getByRole('link', { name: 'Мой прогресс ›' }).click();
     await expect(page).toHaveURL(new RegExp(`#/progress/${bench}$`));
-    await expect(page.getByText('График появится после второй тренировки')).toBeVisible();
+    await expect(page.getByText('Графики появятся после второй тренировки')).toBeVisible();
   });
 });
