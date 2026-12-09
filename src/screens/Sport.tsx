@@ -12,6 +12,7 @@ import { TodayWorkout } from './Week';
 import { LevelTag, TemplatesBlock } from './Templates';
 import type { Level } from '../lib/templates';
 import { barHeights, deloads, loadNote, weekLoads } from '../lib/load';
+import { ProgramResults } from './Progress';
 
 export function programSubtitle(p: Program) {
   return `${weeksText(p.weeks)} · ${timesPerWeek(p.weekdays.length)}`;
@@ -130,6 +131,9 @@ export function LoadChart({ loads, cur, sel, onPick, height = 64 }: { loads: num
   );
 }
 
+/** «План» or «Итоги» last shown on a program, so back from an exercise's progress lands on the same part. */
+let lastView: { id: number; view: 'plan' | 'results' } | null = null;
+
 export function ProgramScreen({ id, week: atWeek }: { id: number; week?: number }) {
   const { programs, exById, wide } = useApp();
   const p = programs.find((x) => x.id === id);
@@ -137,6 +141,8 @@ export function ProgramScreen({ id, week: atWeek }: { id: number; week?: number 
   const [sel, setSel] = useState<number>(() => (pr ? (atWeek && atWeek >= 1 && atWeek <= p!.weeks ? atWeek : pr.finished ? p!.weeks : pr.started ? pr.currentWeek : 1) : 1));
   const [del, setDel] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [view, setView] = useState<'plan' | 'results'>(() => (lastView?.id === id ? lastView.view : 'plan'));
+  const pickView = (v: 'plan' | 'results') => { lastView = { id, view: v }; setView(v); };
   useEffect(() => { if (wide && p) go('program', p.id, 'edit', ...(atWeek ? [atWeek] : [])); }, [wide, p, atWeek]);
   if (!p || !pr) return <Screen className="modal"><a className="link" href="#/sport">‹ Спорт</a><div className="empty">Программа не найдена</div></Screen>;
   const cur = pr.finished ? p.weeks + 1 : pr.started ? pr.currentWeek : 0;
@@ -146,6 +152,11 @@ export function ProgramScreen({ id, week: atWeek }: { id: number; week?: number 
       <div className="between"><a className="link" href="#/sport">‹ Спорт</a><MoreButton onClick={() => setMenu(true)} /></div>
       <h1 className="display a-h" style={{ fontSize: 26 }}>{p.name}</h1>
       {p.level != null ? <span style={{ alignSelf: 'flex-start' }}><LevelTag level={p.level as Level} big /></span> : null}
+      <div className="seg" role="tablist" aria-label="Программа">
+        <button role="tab" aria-selected={view === 'plan'} aria-pressed={view === 'plan'} onClick={() => pickView('plan')}>План</button>
+        <button role="tab" aria-selected={view === 'results'} aria-pressed={view === 'results'} onClick={() => pickView('results')}>Итоги</button>
+      </div>
+      {view === 'results' ? <ProgramResults p={p} /> : <>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
         {[[String(p.weeks), plural(p.weeks, ['неделя', 'недели', 'недель'])], [String(p.weekdays.length), timesPerWeek(p.weekdays.length).replace(/^\S+\s/, '')]].map(([v, l]) => (
           <div key={l} className="card col a-in" style={{ borderRadius: 20, padding: 12, gap: 2 }}><b className="display" style={{ fontSize: 18 }}>{v}</b><span className="muted" style={{ fontSize: 13, fontWeight: 700 }}>{l}</span></div>
@@ -187,6 +198,7 @@ export function ProgramScreen({ id, week: atWeek }: { id: number; week?: number 
           </div>
         );
       })}
+      </>}
       <Sheet open={menu} onClose={() => setMenu(false)} label="Программа">
         <b style={{ fontSize: 18 }}>Программа</b>
         <div className="col" style={{ gap: 0 }}>

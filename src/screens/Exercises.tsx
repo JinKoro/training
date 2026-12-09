@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useApp } from '../app-context';
 import { api, ApiError } from '../lib/api';
 import { DEFAULT_REST, MUSCLE_RU, exerciseSubtitle, mmss } from '../lib/calc';
-import { invalidate } from '../lib/query';
+import { invalidate, useQuery } from '../lib/query';
 import { go, onBackClick } from '../lib/router';
-import type { Exercise } from '../lib/types';
+import type { Exercise, Workout } from '../lib/types';
 import { ExerciseArt, KINDS, Muscles } from '../art';
 import { KIND_MUSCLES } from '../lib/kindMuscles';
 import { MoreButton, Screen, Sheet, errText, menuRow, toast } from '../ui';
@@ -44,7 +44,14 @@ export function ExerciseInfo({ e, name, kind }: { e?: Exercise; name: string; ki
   );
 }
 
+/** Whether this exercise has a done set in a finished workout (then its card links to its progress). */
+function useHasHistory(id: number) {
+  const q = useQuery<{ workouts: Workout[] }>('/workouts');
+  return !!q.data?.workouts.some((w) => w.status === 'finished' && w.exercises.some((x) => x.exerciseId === id && x.sets.some((s) => s.completedAt !== null && (s.reps ?? 0) > 0)));
+}
+
 function ExerciseCard({ e, wide }: { e: Exercise; wide?: boolean }) {
+  const history = useHasHistory(e.id);
   const steps = e.steps.length ? e.steps : (e.description ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
   const [del, setDel] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -57,6 +64,7 @@ function ExerciseCard({ e, wide }: { e: Exercise; wide?: boolean }) {
         </div>
         {e.own ? <MoreButton onClick={() => setMenu(true)} /> : null}
       </div>
+      {history ? <a className="link" href={`#/progress/${e.id}`} style={{ alignSelf: 'flex-start', minHeight: 32 }}>Мой прогресс ›</a> : null}
       <div className="card col a-in" style={{ gap: 12 }}>
         <b>Как выполнять</b>
         <div className="row" style={{ justifyContent: 'center', gap: 12 }}>

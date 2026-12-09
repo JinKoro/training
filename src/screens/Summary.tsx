@@ -7,6 +7,7 @@ import { go, onBackClick } from '../lib/router';
 import type { Workout } from '../lib/types';
 import { useApp } from '../app-context';
 import { ErrorBox, MoreButton, Sheet, Skeleton, errText, menuRow, toast } from '../ui';
+import { WorkoutRecords } from './Progress';
 
 export function SummaryBody({ w, back, cta, onMenu }: { w: Workout; back?: string; cta?: { text: string; onClick: () => void }; onMenu?: () => void }) {
   const s = workoutStats(w);
@@ -39,6 +40,7 @@ export function SummaryBody({ w, back, cta, onMenu }: { w: Workout; back?: strin
         </div>
       </div>
       <div className="col" style={{ padding: '0 16px', gap: 10 }}>
+        <WorkoutRecords w={w} />
         {w.exercises.map((e) => {
           const plan = e.sets.reduce((a, x) => a + x.plannedReps, 0);
           const dn = e.sets.reduce((a, x) => a + (x.completedAt !== null && x.reps !== null ? Math.min(x.reps, x.plannedReps) : 0), 0);

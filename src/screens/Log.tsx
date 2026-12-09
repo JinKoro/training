@@ -5,14 +5,33 @@ import { addDays, diffDays, fromDay, plural, today, WD_CAP, WD_SHORT, weekStart 
 import { useQuery } from '../lib/query';
 import type { Workout } from '../lib/types';
 import { ErrorBox, Screen, Skeleton } from '../ui';
+import { replace } from '../lib/router';
+import { ProgressBody } from './Progress';
 
 const SHORT_M = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 
 /** How many weeks the log shows, kept while the app is open: back from a workout lands on the same opened list. */
 let shownWeeks = 4;
 
-export function LogScreen() {
-  const { programs, exById, wide } = useApp();
+export function LogScreen({ tab = 'list' }: { tab?: 'list' | 'progress' }) {
+  const { wide } = useApp();
+  return (
+    <Screen title="Журнал">
+      {!wide ? <h1 className="h1 a-h">Журнал</h1> : null}
+      <div className="col" style={{ gap: 14, maxWidth: wide ? 760 : undefined }}>
+        {/* the two parts are one screen: switching doesn't add a step to «Назад» */}
+        <div className="seg" role="tablist" aria-label="Журнал">
+          <button role="tab" aria-selected={tab === 'list'} aria-pressed={tab === 'list'} onClick={() => replace('log')}>Тренировки</button>
+          <button role="tab" aria-selected={tab === 'progress'} aria-pressed={tab === 'progress'} onClick={() => replace('log', 'progress')}>Прогресс</button>
+        </div>
+        {tab === 'progress' ? <ProgressBody /> : <WorkoutList />}
+      </div>
+    </Screen>
+  );
+}
+
+function WorkoutList() {
+  const { programs, exById } = useApp();
   const t = today();
   const [weeks, setWeeksState] = useState(shownWeeks);
   const setWeeks = (fn: (w: number) => number) => setWeeksState((w) => (shownWeeks = fn(w)));
@@ -46,9 +65,8 @@ export function LogScreen() {
   const hasMore = from > oldest;
 
   return (
-    <Screen title="Журнал">
-      {!wide ? <h1 className="h1 a-h">Журнал</h1> : null}
-      <div className="col" style={{ gap: 18, maxWidth: wide ? 760 : undefined }}>
+    <>
+      <div className="col" style={{ gap: 18 }}>
         {q.error ? <ErrorBox error={q.error} retry={q.reload} /> : !groups ? <Skeleton n={4} /> : !groups.length ? <div className="empty">Здесь появятся прошедшие тренировки</div> : groups.map((g, gi) => {
           const done = g.rows.filter((r) => r.kind === 'w').length;
           return (
@@ -86,6 +104,6 @@ export function LogScreen() {
         })}
         {groups && hasMore ? <button className="btn small outline" style={{ color: 'var(--acc)' }} onClick={() => setWeeks((w) => w + 2)}>Показать ещё 2 недели</button> : null}
       </div>
-    </Screen>
+    </>
   );
 }

@@ -19,6 +19,7 @@ import { TemplateScreen, TemplateStartScreen } from './screens/Templates';
 import { ProgramEditorScreen } from './screens/ProgramEditor';
 import { ExerciseFormScreen, LibraryScreen } from './screens/Exercises';
 import { LogScreen } from './screens/Log';
+import { ExerciseProgressScreen } from './screens/Progress';
 import { LiveBar } from './screens/LiveBar';
 import { FoodScreen } from './screens/Food';
 import { AddFoodScreen, DishNewScreen, ItemScreen, ProductEditScreen, ProductNewScreen, ScanScreen } from './screens/FoodAdd';
@@ -108,6 +109,7 @@ function navFor(r: string[]): { tab: string | null; side: string; bar: boolean }
   if (s === 'exercises') return { tab: 'plan', side: 'library', bar: true };
   if (s === 'exercise') return { tab: 'plan', side: 'library', bar: false };
   if (s === 'log' || s === 'summary') return { tab: 'log', side: 'log', bar: s === 'log' };
+  if (s === 'progress') return { tab: 'log', side: 'log', bar: false };
   if (s === 'workouts' || s === 'workout-edit') return { tab: 'log', side: 'workout', bar: false };
   if (s === 'day') return { tab: 'week', side: 'workout', bar: false };
   if (s === 'food') return { tab: 'food', side: 'food', bar: r.length <= 2 };
@@ -162,7 +164,8 @@ function Routes({ r }: { r: string[] }) {
     case 'exercise':
       if (b === 'new') return <ExerciseFormScreen />;
       return <ExerciseFormScreen id={Number(b)} />;
-    case 'log': return <LogScreen />;
+    case 'log': return <LogScreen tab={b === 'progress' ? 'progress' : 'list'} />;
+    case 'progress': return <ExerciseProgressScreen id={Number(b)} />;
     case 'food':
       if (c === 'add') return <AddFoodScreen date={b} meal={d} />;
       if (c === 'item') return <ItemScreen date={b} type={d as 'product' | 'dish'} id={Number(e)} meal={r[5]} />;
