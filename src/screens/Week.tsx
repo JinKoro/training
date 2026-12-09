@@ -11,6 +11,8 @@ import type { Exercise, Macros, Workout } from '../lib/types';
 import { FoodArt, Icon } from '../art';
 import { errText, ErrorBox, MacroBar, NoNormCard, Screen, Skeleton, toast } from '../ui';
 
+import { FreeAdd, FreeCard } from './FreeWorkout';
+
 const MACRO_COLORS = ['var(--chart)', 'var(--warn)', 'var(--good)'];
 const MACRO_NAMES = ['Белки', 'Жиры', 'Углеводы'];
 const RU_SHORT_LOWER = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
@@ -69,7 +71,7 @@ export function WeekScreen({ offset }: { offset: number }) {
   const program = activeProgram(programs);
   const sd = ds[selected];
   const pWeek = program ? programWeek(program, sd.date) : null;
-  const canTrain = !sd.isTraining && sd.date <= today() && !!program && pWeek !== null
+  const canTrain = !sd.workout && !sd.planned && sd.date <= today() && !!program && pWeek !== null
     && program.weekdays.some((wd) => planRows(program, pWeek, wd).length > 0 && !slotDone(program, pWeek, wd, data.workouts));
   const move = program && pWeek !== null
     ? weekMove(program, pWeek, ds, selected, data.workouts, exById, busy, async (days, to) => {
@@ -111,7 +113,7 @@ function weekMove(program: Program, pWeek: number, ds: DayInfo[], sel: number, w
   const locked = (k: number) => ds[k].date < t || !!ds[k].workout || programWeek(program, ds[k].date) !== pWeek;
   const targets = ds.map((d, k) => ({ date: d.date, ok: k !== sel && !locked(k), training: !!d.planned }));
   const canMove = !!ds[sel].planned && !locked(sel) && targets.some((x) => x.ok);
-  const cands = ds[sel].isTraining || locked(sel) ? [] : ds.flatMap((d, k) => (k !== sel && !locked(k) && d.planned
+  const cands = ds[sel].workout || ds[sel].planned || locked(sel) ? [] : ds.flatMap((d, k) => (k !== sel && !locked(k) && d.planned
     ? [{ k, title: dayTitle(d.planned.rows, exById, WD_CAP[k]) }] : []));
   const run = (a: number, b: number, to: number) => { if (!busy) save(moveSession(program, pWeek, workouts, a, b), to); };
   return { targets, canMove, cands, busy, moveTo: (k) => run(sel, k, k), bringFrom: (k) => run(k, sel, sel) };
@@ -237,7 +239,8 @@ export function WorkoutCard({ d, calendar, canTrain, from = 'calendar', move }: 
   const t = today();
   const w = d.workout;
   const icon = <span style={{ color: 'var(--acc)' }}><Icon d="M3 12h3M18 12h3M6 8v8M18 8v8M9 10v4M15 10v4M9 12h6" size={22} /></span>;
-  if (!d.isTraining) {
+  // No program session on the day (a workout outside the program, if any, has its own card under this one).
+  if (!d.workout && !d.planned) {
     if (canTrain) {
       return (
         <a href={`#/day/${d.date}`} className="card row a-in" style={{ gap: 10 }}>
@@ -249,9 +252,10 @@ export function WorkoutCard({ d, calendar, canTrain, from = 'calendar', move }: 
     }
     if (calendar) {
       const here = move && move.cands.length ? move : null;
+      if (d.free.length && !here) return null;
       return (
         <div className="card col a-in" style={{ gap: 12 }}>
-          <div className="row">{icon}<div className="grow"><b>День отдыха</b><div className="sub">тренировки нет</div></div></div>
+          <div className="row">{icon}<div className="grow"><b>{d.free.length ? 'По программе отдых' : 'День отдыха'}</b><div className="sub">{d.free.length ? 'тренировки по программе нет' : 'тренировки нет'}</div></div></div>
           {here ? <button className="btn small sec" aria-expanded={pick === 'here'} onClick={() => setPick(pick === 'here' ? null : 'here')}>Перенести сюда тренировку</button> : null}
           {here && pick === 'here' ? (
             <div className="col a-in" style={{ gap: 8, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
@@ -268,6 +272,7 @@ export function WorkoutCard({ d, calendar, canTrain, from = 'calendar', move }: 
         </div>
       );
     }
+    if (d.free.length) return null;
     return <div className="card row a-in muted" style={{ fontWeight: 700 }}><Icon d="M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z" size={20} />Тренировки нет, день отдыха</div>;
   }
   const dayIdx = diffDays(d.date, weekStart(d.date));
@@ -349,9 +354,9 @@ export function TodayWorkout() {
   if (!d) return null;
   const program = activeProgram(programs);
   const pWeek = program ? programWeek(program, d.date) : null;
-  const canTrain = !d.isTraining && !!program && pWeek !== null
+  const canTrain = !d.workout && !d.planned && !!program && pWeek !== null
     && program.weekdays.some((wd) => planRows(program, pWeek, wd).length > 0 && !slotDone(program, pWeek, wd, data.workouts));
-  if (!d.isTraining && !canTrain) return null;
+  if (!d.workout && !d.planned && !canTrain) return null;
   return <WorkoutCard d={d} canTrain={canTrain} from="sport" />;
 }
 
@@ -367,6 +372,8 @@ function DayPanel({ d, onToday, canTrain, move }: { d: DayInfo; onToday: () => v
       </div>
       <a href={`#/food/${d.date}`} style={{ display: 'block' }}><FoodCard d={d} /></a>
       <WorkoutCard key={d.date} d={d} canTrain={canTrain} calendar from="week" move={move} />
+      {d.free.map((w) => <FreeCard key={w.id} w={w} from="week" />)}
+      <FreeAdd date={d.date} from="week" />
     </>
   );
 }

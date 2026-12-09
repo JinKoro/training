@@ -264,7 +264,7 @@ export const planMinutes = (rows: PlanRow[], byId: Map<number, Exercise>) =>
     return a + r.sets * (work + (r.rest ?? ex?.rest ?? DEFAULT_REST));
   }, 0) / 60);
 
-export const durationMin = (w: Workout) => (w.finishedAt ? Math.max(1, Math.round((w.finishedAt - w.startedAt) / 60000)) : null);
+export const durationMin = (w: Workout) => (w.free ? w.durationMin ?? null : w.finishedAt ? Math.max(1, Math.round((w.finishedAt - w.startedAt) / 60000)) : null);
 
 // ---------- food ----------
 export const MEALS: Meal[] = ['breakfast', 'lunch', 'dinner', 'snack'];
@@ -324,12 +324,13 @@ export const fmtG = (n: number) => (n >= 10 || Number.isInteger(n) ? String(Math
 export interface DayInfo {
   date: Day; isTraining: boolean; isPlan: boolean; isToday: boolean;
   norm: Macros; noNorm: boolean; eaten: Macros | null; kcal: number | null; meals: Record<Meal, Macros> | null; mealKcal: Record<Meal, number> | null;
-  workout: Workout | null; planned: { week: number; weekday: number; rows: PlanRow[] } | null;
+  /** The day's program workout (or one started from the plan); `free` = the day's workouts outside the program. */
+  workout: Workout | null; planned: { week: number; weekday: number; rows: PlanRow[] } | null; free: Workout[];
 }
 
 /** A program day (week + weekday) already trained, possibly on another date (e.g. Friday's session done on Saturday). */
 export const slotDone = (program: Program | undefined, week: number, weekday: number, workouts: Workout[]) =>
-  !!program && workouts.some((w) => w.programId === program.id && w.week === week && w.weekday === weekday);
+  !!program && workouts.some((w) => !w.free && w.programId === program.id && w.week === week && w.weekday === weekday);
 
 /**
  * Which program day each day (Mon..Sun) of a program week hosts, as shown: the week's training days stay training days
@@ -337,7 +338,8 @@ export const slotDone = (program: Program | undefined, week: number, weekday: nu
  * elsewhere gets the next session still open (Wednesday's done on Monday → Wednesday hosts Monday's). A day with a
  * workout of the program hosts that workout's day. null = rest / nothing left.
  */
-export function weekAssignment(p: Program, week: number, workouts: Workout[]): (number | null)[] {
+export function weekAssignment(p: Program, week: number, all: Workout[]): (number | null)[] {
+  const workouts = all.filter((w) => !w.free); // a workout outside the program never takes a program day
   const sched = weekSchedule(p, week);
   const ws = workouts.filter((w) => w.programId === p.id && w.week === week);
   const done = new Set(ws.map((w) => w.weekday));
@@ -373,7 +375,7 @@ export function plannedOpen(program: Program | undefined, date: Day, workouts: W
 export function moveSession(p: Program, week: number, workouts: Workout[], a: number, b: number): (number | null)[] {
   const dateOf = (d: number) => addDays(p.startDate, (week - 1) * 7 + d);
   const shown = weekAssignment(p, week, workouts).map((wd, d) => {
-    const w = workouts.find((x) => x.date === dateOf(d));
+    const w = workouts.find((x) => !x.free && x.date === dateOf(d));
     return w && w.programId === p.id && w.week === week ? w.weekday : wd;
   });
   [shown[a], shown[b]] = [shown[b], shown[a]];
@@ -385,9 +387,11 @@ export function buildDays(days: Day[], me: Me, program: Program | undefined, wor
   const totals = dayTotals(entries);
   const noNorm = !hasNorm(me);
   return days.map((date) => {
-    const workout = workouts.find((w) => w.date === date) ?? null;
+    const workout = workouts.find((w) => !w.free && w.date === date) ?? null;
+    const free = workouts.filter((w) => w.free && w.date === date).sort((a, b) => a.startedAt - b.startedAt);
     const planned = plannedOpen(program, date, workouts);
-    const isTraining = !!workout || !!planned;
+    // A day with any workout (program or not) is a training day for the food norm and the week's marks.
+    const isTraining = !!workout || !!planned || free.length > 0;
     const tot = totals.get(date);
     const isPlan = date > t;
     return {
@@ -396,7 +400,7 @@ export function buildDays(days: Day[], me: Me, program: Program | undefined, wor
       eaten: isPlan ? null : tot?.macros ?? [0, 0, 0],
       kcal: isPlan ? null : Math.round(tot?.kcal ?? 0),
       meals: tot?.meals ?? null, mealKcal: tot?.mealKcal ?? null,
-      workout, planned,
+      workout, planned, free,
     };
   });
 }

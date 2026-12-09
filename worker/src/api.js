@@ -250,7 +250,18 @@ async function loadWorkouts(env, userId, where, binds) {
   return ws.map((w) => ({
     id: w.id, programId: w.program_id, week: w.program_week, weekday: w.weekday, title: w.title, date: w.date,
     status: w.status, startedAt: w.started_at, finishedAt: w.finished_at, exercises: exBy.get(w.id) ?? [],
+    free: !!w.free, durationMin: w.duration_min ?? null, note: w.note ?? null,
   }));
+}
+
+/** «Записать тренировку»: the fields of a workout outside the program (exercises are optional there). */
+function freeFields(body) {
+  return {
+    title: str(body.title, 'title', { min: 1, max: 120 }),
+    date: day(body.date, 'date'),
+    durationMin: body.durationMin == null || body.durationMin === '' ? null : num(body.durationMin, 'durationMin', { min: 1, max: 1440, int: true }),
+    note: str(body.note ?? '', 'note', { max: 1000, optional: true }) || null,
+  };
 }
 
 async function ownWorkout(env, userId, id) {
@@ -791,27 +802,32 @@ export async function handleApi(request, env, path) {
     if (seg.length === 1 && method === 'POST') {
       const body = await readJson(request);
       const exercises = workoutExercisesInput(body);
-      if (!exercises.length) fail(400, 'invalid_array', 'exercises');
-      const finished = body.status === 'finished';
+      const free = body.free === true;
+      if (!exercises.length && !free) fail(400, 'invalid_array', 'exercises');
+      const finished = free || body.status === 'finished';
+      const ff = free ? freeFields(body) : null;
       // Everything is checked before the insert, so a bad request never leaves an empty workout behind.
       const exIds = [...new Set(exercises.map((e) => e.exerciseId).filter((x) => x != null))];
       const known = new Set((await selectIn(env, `SELECT id FROM exercises WHERE (owner_id IS NULL OR owner_id = ${Number(uid)}) AND id IN (#)`, exIds)).map((r) => r.id));
       if (exIds.some((x) => !known.has(x))) fail(400, 'unknown_exercise', 'exercises');
-      let programId = body.programId == null ? null : num(body.programId, 'programId', { min: 1, int: true });
+      let programId = free || body.programId == null ? null : num(body.programId, 'programId', { min: 1, int: true });
       if (programId != null && !(await env.DB.prepare('SELECT 1 FROM programs WHERE id = ? AND user_id = ?').bind(programId, uid).first())) programId = null;
       const w = await env.DB.prepare(
-        `INSERT INTO workouts (user_id, program_id, program_week, weekday, title, date, status, started_at, finished_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO workouts (user_id, program_id, program_week, weekday, title, date, status, started_at, finished_at, free, duration_min, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       ).bind(
         uid,
         programId,
-        body.week == null ? null : num(body.week, 'week', { min: 1, max: 52, int: true }),
-        body.weekday == null ? null : num(body.weekday, 'weekday', { min: 0, max: 6, int: true }),
-        str(body.title, 'title', { min: 1, max: 120 }),
-        day(body.date, 'date'),
+        free || body.week == null ? null : num(body.week, 'week', { min: 1, max: 52, int: true }),
+        free || body.weekday == null ? null : num(body.weekday, 'weekday', { min: 0, max: 6, int: true }),
+        ff ? ff.title : str(body.title, 'title', { min: 1, max: 120 }),
+        ff ? ff.date : day(body.date, 'date'),
         finished ? 'finished' : 'in_progress',
         now,
         finished ? now : null,
+        free ? 1 : 0,
+        ff?.durationMin ?? null,
+        ff?.note ?? null,
       ).first();
       await insertWorkoutExercises(env, w.id, exercises, now);
       return ok({ workout: (await loadWorkouts(env, uid, 'id = ?', [w.id]))[0] }, 201);
@@ -828,7 +844,15 @@ export async function handleApi(request, env, path) {
       // edit a past workout: replace its exercises and sets
       const body = await readJson(request);
       const exercises = workoutExercisesInput(body);
-      if (!exercises.length) fail(400, 'invalid_array', 'exercises');
+      if (!exercises.length && !w.free) fail(400, 'invalid_array', 'exercises');
+      if (w.free) {
+        const exIds = [...new Set(exercises.map((e) => e.exerciseId).filter((x) => x != null))];
+        const known = new Set((await selectIn(env, `SELECT id FROM exercises WHERE (owner_id IS NULL OR owner_id = ${Number(uid)}) AND id IN (#)`, exIds)).map((r) => r.id));
+        if (exIds.some((x) => !known.has(x))) fail(400, 'unknown_exercise', 'exercises');
+        const ff = freeFields(body);
+        await env.DB.prepare('UPDATE workouts SET title = ?, date = ?, duration_min = ?, note = ? WHERE id = ?')
+          .bind(ff.title, ff.date, ff.durationMin, ff.note, id).run();
+      }
       await env.DB.prepare('DELETE FROM workout_exercises WHERE workout_id = ?').bind(id).run();
       await insertWorkoutExercises(env, id, exercises, w.finished_at ?? now);
       return ok({ workout: (await loadWorkouts(env, uid, 'id = ?', [id]))[0] });

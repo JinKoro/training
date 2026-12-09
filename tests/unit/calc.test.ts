@@ -444,6 +444,25 @@ describe('slotDone / plannedOpen / buildDays', () => {
     const ws3 = [workout({ programId: null, week: null, weekday: null, date: mon }), workout({ id: 2, weekday: 2, date: '2026-11-03' })];
     expect(plannedOpen(q, wed, ws3)).toMatchObject({ weekday: 0 });
   });
+  it('a workout outside the program («Записать тренировку») never takes a program day', () => {
+    const q = prog({ weekdays: [0, 2, 4], plan: { '1': { '0': [row(1)], '2': [row(2)], '4': [row(3)] } } });
+    const mon = '2026-11-02', tue = '2026-11-03';
+    const free = (o: Partial<Workout>) => workout({ programId: null, week: null, weekday: null, free: true, ...o });
+    const ws = [free({ date: mon }), free({ id: 2, date: tue })];
+    expect(plannedOpen(q, mon, ws)).toMatchObject({ weekday: 0 }); // Monday's session is still Monday's
+    expect(plannedOpen(q, tue, ws)).toBeNull();
+    expect(slotDone(q, 1, 0, [workout({ ...free({ date: mon }), programId: q.id, week: 1, weekday: 0 })])).toBe(false);
+    expect(moveSession(q, 1, ws, 0, 1)).toEqual([null, 0, 2, null, 4, null, null]);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 4, 12));
+    const days = buildDays([mon, tue, '2026-11-05'], me([]), q, [...ws, workout({ id: 3, weekday: 0, date: mon })], []);
+    expect(days[0].workout?.id).toBe(3); // the program one
+    expect(days[0].free.map((w) => w.id)).toEqual([1]);
+    expect(days[1]).toMatchObject({ workout: null, planned: null, isTraining: true }); // a training day for the food norm
+    expect(days[2]).toMatchObject({ isTraining: false, free: [] });
+    expect(durationMin(free({ durationMin: 40, startedAt: 0, finishedAt: 1000 }))).toBe(40);
+    expect(durationMin(free({ durationMin: null }))).toBeNull();
+  });
   it('weekSchedule / moveSession: «Перенести» reorders one week only', () => {
     const q = prog({ weeks: 2, weekdays: [0, 2, 4], plan: { '1': { '0': [row(1)], '2': [row(2)], '4': [row(3)] }, '2': { '0': [row(1)], '2': [row(2)], '4': [row(3)] } } });
     expect(weekSchedule(q, 1)).toEqual([0, null, 2, null, 4, null, null]);

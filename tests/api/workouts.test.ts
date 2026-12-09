@@ -189,6 +189,45 @@ describe('workouts: sets, skip, finish, edit, delete', () => {
   });
 });
 
+describe('workouts: outside the program («Записать тренировку»)', () => {
+  it('only a name is needed; length, note and exercises are optional; it never belongs to a program', async () => {
+    const { p } = await planWorkout(b);
+    const r = await b.post('/workouts', { free: true, title: '  Бег ', date: TODAY, durationMin: '40', note: 'с другом', programId: p.id, week: 1, weekday: 0, exercises: [] });
+    expect(r.status).toBe(201);
+    expect(r.body.workout).toMatchObject({ free: true, title: 'Бег', date: TODAY, durationMin: 40, note: 'с другом', programId: null, week: null, weekday: null, status: 'finished', exercises: [] });
+    expect(r.body.workout.finishedAt).not.toBeNull();
+    const bare = await b.post('/workouts', { free: true, title: 'Зал', date: addDays(TODAY, -1), exercises: [] });
+    expect(bare.body.workout).toMatchObject({ durationMin: null, note: null });
+    // a program workout still needs its exercises
+    expect((await b.post('/workouts', { title: 'X', date: TODAY, exercises: [] })).status).toBe(400);
+  });
+
+  it('edits name, date, length, note and exercises; a plain workout edit keeps its fields', async () => {
+    const w = (await b.post('/workouts', { free: true, title: 'Бег', date: TODAY, durationMin: 30, exercises: [] })).body.workout;
+    const r = await b.put(`/workouts/${w.id}`, {
+      free: true, title: 'Тренировка с другом', date: addDays(TODAY, -2), durationMin: null, note: 'зал', 
+      exercises: [{ exerciseId: ex1, name: 'Жим', sets: [{ plannedWeight: 50, plannedReps: 8, weight: 50, reps: 8 }] }],
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.workout).toMatchObject({ free: true, title: 'Тренировка с другом', date: addDays(TODAY, -2), durationMin: null, note: 'зал' });
+    expect(r.body.workout.exercises[0].sets[0]).toMatchObject({ weight: 50, reps: 8 });
+    expect(r.body.workout.exercises[0].sets[0].completedAt).not.toBeNull();
+    // back to no exercises
+    expect((await b.put(`/workouts/${w.id}`, { title: 'Бег', date: TODAY, exercises: [] })).body.workout.exercises).toEqual([]);
+  });
+
+  it('checks its fields', async () => {
+    const base = { free: true, title: 'Бег', date: TODAY, exercises: [] };
+    expect((await b.post('/workouts', { ...base, title: ' ' })).status).toBe(400);
+    expect((await b.post('/workouts', { ...base, date: 'вчера' })).status).toBe(400);
+    expect((await b.post('/workouts', { ...base, durationMin: 0 })).status).toBe(400);
+    expect((await b.post('/workouts', { ...base, durationMin: 1441 })).status).toBe(400);
+    expect((await b.post('/workouts', { ...base, durationMin: 1.5 })).status).toBe(400);
+    expect((await b.post('/workouts', { ...base, note: 'x'.repeat(1001) })).status).toBe(400);
+    expect((await b.post('/workouts', { ...base, exercises: [{ exerciseId: 999999, name: 'X', sets: [] }] })).status).toBe(400);
+  });
+});
+
 describe('workouts: list by date range', () => {
   it('filters inclusively by from/to, newest first', async () => {
     const c = await newUser({}, TODAY);

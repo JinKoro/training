@@ -8,6 +8,7 @@ import type { Workout } from '../lib/types';
 import { useApp } from '../app-context';
 import { ErrorBox, MoreButton, Sheet, Skeleton, errText, menuRow, toast } from '../ui';
 import { WorkoutRecords } from './Progress';
+import { FreeWorkoutScreen } from './FreeWorkout';
 
 export function SummaryBody({ w, back, cta, onMenu }: { w: Workout; back?: string; cta?: { text: string; onClick: () => void }; onMenu?: () => void }) {
   const s = workoutStats(w);
@@ -94,6 +95,7 @@ export function SummaryScreen({ id, back }: { id: number; back?: string }) {
   const backHref = back === 'week' ? '#/week' : back === 'calendar' ? '#/calendar' : back === 'sport' ? '#/sport' : back === 'workouts' ? `#/workouts/${id}` : '#/log';
   if (q.error) return <div className="page"><ErrorBox error={q.error} retry={q.reload} /></div>;
   if (!q.data) return <div className="page"><Skeleton n={4} /></div>;
+  if (q.data.workout.free) return <FreeWorkoutScreen id={id} back={back} />; // no plan to sum up: its own screen
   return (
     <div style={{ maxWidth: wide ? 760 : 640, margin: wide ? 0 : '0 auto', width: '100%' }}>
       <SummaryBody w={q.data.workout} back={backHref} onMenu={() => { setConfirm(false); setMenu(true); }} />

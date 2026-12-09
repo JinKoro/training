@@ -13,6 +13,7 @@ import { CalendarScreen } from './screens/Calendar';
 import { DayScreen } from './screens/Day';
 import { WorkoutFlow } from './screens/WorkoutFlow';
 import { SummaryScreen } from './screens/Summary';
+import { FreeWorkoutScreen } from './screens/FreeWorkout';
 import { WorkoutEditScreen, WorkoutsScreen } from './screens/WorkoutEdit';
 import { SportScreen, ProgramScreen } from './screens/Sport';
 import { TemplateScreen, TemplateStartScreen } from './screens/Templates';
@@ -110,6 +111,7 @@ function navFor(r: string[]): { tab: string | null; side: string; bar: boolean }
   if (s === 'exercise') return { tab: 'plan', side: 'library', bar: false };
   if (s === 'log' || s === 'summary') return { tab: 'log', side: 'log', bar: s === 'log' };
   if (s === 'progress') return { tab: 'log', side: 'log', bar: false };
+  if (s === 'free') return { tab: 'log', side: 'log', bar: false };
   if (s === 'workouts' || s === 'workout-edit') return { tab: 'log', side: 'workout', bar: false };
   if (s === 'day') return { tab: 'week', side: 'workout', bar: false };
   if (s === 'food') return { tab: 'food', side: 'food', bar: r.length <= 2 };
@@ -154,6 +156,7 @@ function Routes({ r }: { r: string[] }) {
     case 'workout': return <WorkoutFlow id={Number(b)} />;
     case 'summary': return <SummaryScreen id={Number(b)} back={c} />;
     case 'workout-edit': return <WorkoutEditScreen id={Number(b)} back={c} />;
+    case 'free': return b === 'new' ? <FreeWorkoutScreen date={c} back={d} /> : <FreeWorkoutScreen id={Number(b)} back={c} />;
     case 'workouts': return <WorkoutsScreen selected={Number(b) || null} />;
     case 'sport': return <SportScreen />;
     case 'program':

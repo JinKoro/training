@@ -49,7 +49,10 @@ function WorkoutList() {
       for (let k = 6; k >= 0; k--) {
         const d = addDays(start, k);
         if (d > t) continue;
-        const w = q.data.workouts.find((x) => x.date === d && x.status === 'finished');
+        // the day's workouts outside the program first (they are listed newest first), then its program one or a missed session
+        const free = q.data.workouts.filter((x) => x.free && x.date === d).sort((a, b) => b.startedAt - a.startedAt);
+        for (const w of free) rows.push({ kind: 'w', w });
+        const w = q.data.workouts.find((x) => !x.free && x.date === d && x.status === 'finished');
         if (w) { rows.push({ kind: 'w', w }); continue; }
         if (d === t) continue;
         const pl = plannedOpen(program, d, q.data.workouts);
@@ -67,13 +70,16 @@ function WorkoutList() {
   return (
     <>
       <div className="col" style={{ gap: 18 }}>
+        <a className="btn sec" href={`#/free/new/${t}/log`} style={{ height: 48, borderRadius: 18, fontSize: 15 }}>+ Записать тренировку</a>
         {q.error ? <ErrorBox error={q.error} retry={q.reload} /> : !groups ? <Skeleton n={4} /> : !groups.length ? <div className="empty">Здесь появятся прошедшие тренировки</div> : groups.map((g, gi) => {
-          const done = g.rows.filter((r) => r.kind === 'w').length;
+          // «N из M»: sessions of the program; workouts outside it are not part of the plan
+          const prog = g.rows.filter((r) => r.kind === 'missed' || !r.w.free);
+          const done = prog.filter((r) => r.kind === 'w').length;
           return (
             <div key={g.start} className="col" style={{ gap: 8 }}>
               <div className="between">
                 <span><b>{weekRange(g.start)}</b>{gi === 0 && g.start === weekStart(t) ? <span className="muted"> · эта неделя</span> : g.start === addDays(weekStart(t), -7) ? <span className="muted"> · прошлая</span> : null}</span>
-                <span className="muted" style={{ fontSize: 13, fontWeight: 800 }}>{done} из {g.rows.length}</span>
+                {prog.length ? <span className="muted" style={{ fontSize: 13, fontWeight: 800 }}>{done} из {prog.length}</span> : null}
               </div>
               <div className="list a-in">
                 {g.rows.map((r) => {
@@ -87,6 +93,17 @@ function WorkoutList() {
                   );
                   if (r.kind === 'missed') {
                     return <div key={date} style={{ color: '#8A857E' }}>{left}<div className="grow"><b>{r.title}</b><div style={{ fontSize: 13, fontWeight: 700 }}>пропущена</div></div><b>—</b></div>;
+                  }
+                  if (r.w.free) {
+                    const n = r.w.exercises.length;
+                    const bits = ['без программы', r.w.durationMin ? `${r.w.durationMin} мин` : null, n ? `${n} ${plural(n, ['упражнение', 'упражнения', 'упражнений'])}` : null].filter(Boolean).join(' · ');
+                    return (
+                      <a key={r.w.id} href={`#/free/${r.w.id}/log`}>
+                        {left}
+                        <div className="grow" style={{ minWidth: 0 }}><b>{r.w.title}</b><div className="sub">{bits}</div></div>
+                        <b style={{ color: 'var(--goodT)' }}>✓</b>
+                      </a>
+                    );
                   }
                   const s = workoutStats(r.w);
                   const exN = r.w.exercises.length;

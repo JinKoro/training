@@ -73,7 +73,7 @@ export function ProgressBody() {
     const records = allRecords(all);
     const recIn = records.filter((x) => inRange(x.date, r.from, r.to));
     let D = 0, P = 0;
-    for (const w of wIn) { const s = workoutStats(w); D += s.D; P += s.P; }
+    for (const w of wIn) { if (w.free) continue; const s = workoutStats(w); D += s.D; P += s.P; } // a workout outside the program has no plan
     return {
       any: finished.length > 0,
       count: wIn.length, countPrev: wPrev.length,

@@ -6,6 +6,7 @@ import { useDays } from '../lib/hooks';
 import { go } from '../lib/router';
 import { ErrorBox, Screen, Skeleton } from '../ui';
 import { FoodCard, WorkoutCard } from './Week';
+import { FreeAdd, FreeCard } from './FreeWorkout';
 
 /** Month calendar. `food`: opened from the food diary — same grid, the panel shows that day's food with a button to open it. */
 export function CalendarScreen({ date, food }: { date?: string; food?: boolean }) {
@@ -50,7 +51,7 @@ export function CalendarScreen({ date, food }: { date?: string; food?: boolean }
           const past = x.date < t;
           const hasFood = (x.kcal ?? 0) > 0;
           const foodColor = x.isToday ? (hasFood ? 'var(--track)' : null) : past && hasFood ? (x.noNorm ? 'var(--chart)' : ({ over: 'var(--warn)', under: 'var(--muted)', ok: 'var(--good)' } as const)[dayState(x.kcal ?? 0, kcal(x.norm))]) : null;
-          const missed = past && x.isTraining && !x.workout;
+          const missed = past && !!x.planned && !x.workout && !x.free.length;
           return (
             <button key={x.date} onClick={() => setSel(x.date)} aria-pressed={isSel} title={dayMonth(x.date)}
               style={{
@@ -81,7 +82,7 @@ export function CalendarScreen({ date, food }: { date?: string; food?: boolean }
         <span className="display" style={{ fontSize: 17 }}>{d.isToday ? `Сегодня, ${dayMonth(d.date)}` : `${WD_CAP[diffDays(d.date, weekStart(d.date))]}, ${dayMonth(d.date)}`}</span>
         <b style={{ fontSize: 14, color: status[1] }}>{status[0]}</b>
       </div>
-      {!food ? <WorkoutCard d={d} calendar /> : null}
+      {!food ? <><WorkoutCard d={d} calendar />{d.free.map((w) => <FreeCard key={w.id} w={w} from="calendar" />)}<FreeAdd date={d.date} from="calendar" /></> : null}
       <FoodCard d={d} title="Еда" meals />
       {food ? <a className="btn" href={`#/food/${d.date}`}>Открыть день</a> : (
         <a className="btn sec" href={`#/food/${d.date}`} style={{ height: 48, borderRadius: 18, fontSize: 15 }}>

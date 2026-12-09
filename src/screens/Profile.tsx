@@ -94,7 +94,7 @@ function ThisWeek({ hasProgram }: { hasProgram: boolean }) {
   const days = useMemo(() => weekDays(start), [start]);
   const data = useDays(days);
   if (!data.days) return null;
-  const planned = data.days.filter((d) => d.isTraining).length;
+  const planned = data.days.filter((d) => d.workout || d.planned).length;
   const done = data.days.filter((d) => d.workout?.status === 'finished').length;
   const withFood = data.days.filter((d) => !d.isPlan && (d.kcal ?? 0) > 0);
   const avg = withFood.length ? Math.round(withFood.reduce((a, d) => a + (d.kcal ?? 0), 0) / withFood.length) : 0;

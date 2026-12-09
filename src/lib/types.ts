@@ -37,6 +37,8 @@ export interface WExercise { position: number; exerciseId: number | null; name: 
 export interface Workout {
   id: number; programId: number | null; week: number | null; weekday: number | null; title: string; date: string;
   status: 'in_progress' | 'finished'; startedAt: number; finishedAt: number | null; exercises: WExercise[];
+  /** «Записать тренировку»: outside the program (never takes a program day), exercises optional, its own length and note. */
+  free?: boolean; durationMin?: number | null; note?: string | null;
 }
 
 export type Meal = 'breakfast' | 'lunch' | 'snack' | 'dinner';

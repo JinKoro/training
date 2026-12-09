@@ -5,75 +5,50 @@ import { activeProgram, exerciseSubtitle, plannedOpen, showKg, workoutStats, day
 import { addDays, dayMonth, diffDays, today, WD_CAP, WD_SHORT, weekStart } from '../lib/dates';
 import { invalidate, useQuery } from '../lib/query';
 import { go, backTo as goBack } from '../lib/router';
-import type { Workout } from '../lib/types';
+import type { Exercise, Workout } from '../lib/types';
 import { ExerciseArt } from '../art';
 import { ErrorBox, Screen, Sheet, Skeleton, errText, toast } from '../ui';
 import { ExercisePicker } from './ExercisePicker';
+import { FreeForm, FreeWorkoutScreen } from './FreeWorkout';
 
-interface DraftSet { w: string; r: string; plannedWeight: number | null; plannedReps: number }
-interface DraftEx { exerciseId: number | null; name: string; kind: string | null; muscles: string | null; type: string; rest: number; sets: DraftSet[] }
+export interface DraftSet { w: string; r: string; plannedWeight: number | null; plannedReps: number }
+export interface DraftEx { exerciseId: number | null; name: string; kind: string | null; muscles: string | null; type: string; rest: number; sets: DraftSet[] }
 
-const toDraft = (w: Workout): DraftEx[] => w.exercises.map((e) => ({
+export const toDraft = (w: Workout): DraftEx[] => w.exercises.map((e) => ({
   exerciseId: e.exerciseId, name: e.name, kind: e.kind, muscles: e.muscles, type: e.type, rest: e.rest,
   sets: e.sets.map((s) => ({ w: s.weight == null ? '' : showKg(s.weight), r: s.reps == null || s.completedAt == null ? '' : String(s.reps), plannedWeight: s.plannedWeight, plannedReps: s.plannedReps })),
 }));
 
 const n = (s: string) => Number(String(s).replace(',', '.'));
-const shortDate = (d: string) => `${WD_SHORT[diffDays(d, weekStart(d))]}, ${dayMonth(d)}`;
+export const shortDate = (d: string) => `${WD_SHORT[diffDays(d, weekStart(d))]}, ${dayMonth(d)}`;
 
-/** Editor body shared by the phone screen (N09) and the desktop list (D04). */
-function Editor({ w, onDone, onCancel, wide }: { w: Workout; onDone: () => void; onCancel: () => void; wide?: boolean }) {
-  const [ex, setEx] = useState<DraftEx[]>(() => toDraft(w));
-  const [pick, setPick] = useState(false);
-  const [confirm, setConfirm] = useState<null | { kind: 'ex'; i: number }>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { setEx(toDraft(w)); setPick(false); }, [w]);
+export const draftOf = (e: Exercise): DraftEx => ({ exerciseId: e.id, name: e.name, kind: e.kind, muscles: exerciseSubtitle(e), type: e.type, rest: e.rest, sets: [{ w: '', r: '', plannedWeight: null, plannedReps: 10 }] });
+const badSet = (s: DraftSet) => (s.w !== '' && !(n(s.w) >= 0 && n(s.w) <= 1000)) || (s.r !== '' && !/^\d{1,4}$/.test(s.r));
+export const draftBad = (ex: DraftEx[]) => ex.some((e) => e.sets.some(badSet));
+/**
+ * The exercises to send. `asDone`: a workout outside the program has no plan, so each set's plan is what was done
+ * (it shows as done in full, not «8 из 10»).
+ */
+export const draftOut = (ex: DraftEx[], asDone = false) => ex.map((e) => ({
+  ...e, sets: e.sets.map((s) => {
+    const weight = s.w === '' ? null : n(s.w), reps = s.r === '' ? null : Number(s.r);
+    return asDone ? { plannedWeight: weight, plannedReps: reps ?? 0, weight, reps } : { plannedWeight: s.plannedWeight, plannedReps: s.plannedReps, weight, reps };
+  }),
+}));
 
-  const bad = (s: DraftSet) => (s.w !== '' && !(n(s.w) >= 0 && n(s.w) <= 1000)) || (s.r !== '' && !/^\d{1,4}$/.test(s.r));
-  const invalid = ex.some((e) => e.sets.some(bad)) || !ex.length;
+/** The exercises with their sets, editable: weight and reps per set, «+ Подход», remove, «+ Упражнение» (`onAdd` opens the picker). */
+export function DraftList({ ex, setEx, onAdd }: { ex: DraftEx[]; setEx: React.Dispatch<React.SetStateAction<DraftEx[]>>; onAdd: () => void }) {
+  const [confirm, setConfirm] = useState<null | { i: number }>(null);
   const upd = (i: number, j: number, k: 'w' | 'r', v: string) => setEx((p) => p.map((e, a) => (a !== i ? e : { ...e, sets: e.sets.map((s, b) => (b !== j ? s : { ...s, [k]: v })) })));
-
-  const save = async () => {
-    if (invalid || busy) return;
-    setBusy(true);
-    try {
-      await api('PUT', `/workouts/${w.id}`, {
-        exercises: ex.map((e) => ({
-          ...e, sets: e.sets.map((s) => ({
-            plannedWeight: s.plannedWeight, plannedReps: s.plannedReps,
-            weight: s.w === '' ? null : n(s.w), reps: s.r === '' ? null : Number(s.r),
-          })),
-        })),
-      });
-      invalidate('/workouts');
-      toast('Сохранено');
-      onDone();
-    } catch (e) { toast(errText(e)); } finally { setBusy(false); }
-  };
-
-  if (pick) {
-    return <ExercisePicker subtitle={shortDate(w.date)} existing={ex.map((e) => e.exerciseId ?? 0)} onBack={() => setPick(false)} onPick={(e) => {
-      setEx((p) => [...p, { exerciseId: e.id, name: e.name, kind: e.kind, muscles: exerciseSubtitle(e), type: e.type, rest: e.rest, sets: [{ w: '', r: '', plannedWeight: null, plannedReps: 10 }] }]);
-      setPick(false);
-    }} />;
-  }
-
   const inp: React.CSSProperties = { height: 42, borderRadius: 10, border: '1px solid var(--track)', background: 'var(--bg)', textAlign: 'center', fontWeight: 800, width: '100%', outline: 'none' };
   return (
-    <div className="col" style={{ gap: 12 }}>
-      {!wide ? (
-        <div className="navbar">
-          <button className="link" onClick={onCancel}>Отмена</button>
-          <b>{shortDate(w.date)}</b>
-          <button className="link" onClick={save} disabled={invalid || busy} style={{ color: invalid ? 'var(--muted)' : 'var(--acc)' }}>Сохранить</button>
-        </div>
-      ) : null}
+    <>
       {ex.map((e, i) => (
         <div key={i} className="card col a-in" style={{ borderRadius: 22, gap: 8 }}>
           <div className="row">
             <ExerciseArt kind={e.kind} name={e.name} size={44} />
             <b className="grow">{e.name}</b>
-            <button aria-label="Удалить упражнение" onClick={() => setConfirm({ kind: 'ex', i })} className="muted" style={{ width: 32, height: 40, flex: 'none' }}>✕</button>
+            <button aria-label="Удалить упражнение" onClick={() => setConfirm({ i })} className="muted" style={{ width: 32, height: 40, flex: 'none' }}>✕</button>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '28px 1fr 1fr 32px', gap: 8, alignItems: 'center' }}>
             <span className="sub" style={{ fontSize: 12, fontWeight: 800 }}>№</span><span className="sub" style={{ fontSize: 12, fontWeight: 800 }}>Вес, кг</span><span className="sub" style={{ fontSize: 12, fontWeight: 800 }}>{e.type === 'time' ? 'Секунды' : 'Повторы'}</span><span />
@@ -93,8 +68,7 @@ function Editor({ w, onDone, onCancel, wide }: { w: Workout; onDone: () => void;
           }))}>+ Подход</button>
         </div>
       ))}
-      <button className="btn ghost" style={{ height: 52, borderRadius: 18 }} onClick={() => setPick(true)}>+ Упражнение</button>
-      {wide ? <div className="row"><span className="grow" /><button className="btn small" onClick={save} disabled={invalid || busy}>Сохранить</button></div> : null}
+      <button className="btn ghost" style={{ height: 52, borderRadius: 18 }} onClick={onAdd}>+ Упражнение</button>
       <Sheet open={!!confirm} onClose={() => setConfirm(null)} label="Подтверждение">
         <b className="display" style={{ fontSize: 20 }}>{`Убрать «${confirm ? ex[confirm.i]?.name : ''}»?`}</b>
         <button className="btn" style={{ background: 'var(--warn)', color: '#fff' }} onClick={() => {
@@ -103,6 +77,48 @@ function Editor({ w, onDone, onCancel, wide }: { w: Workout; onDone: () => void;
         }}>Удалить</button>
         <button className="btn outline" onClick={() => setConfirm(null)}>Отмена</button>
       </Sheet>
+    </>
+  );
+}
+
+/** Editor body shared by the phone screen (N09) and the desktop list (D04). */
+function Editor({ w, onDone, onCancel, wide }: { w: Workout; onDone: () => void; onCancel: () => void; wide?: boolean }) {
+  const [ex, setEx] = useState<DraftEx[]>(() => toDraft(w));
+  const [pick, setPick] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setEx(toDraft(w)); setPick(false); }, [w]);
+
+  const invalid = draftBad(ex) || !ex.length;
+
+  const save = async () => {
+    if (invalid || busy) return;
+    setBusy(true);
+    try {
+      await api('PUT', `/workouts/${w.id}`, { exercises: draftOut(ex) });
+      invalidate('/workouts');
+      toast('Сохранено');
+      onDone();
+    } catch (e) { toast(errText(e)); } finally { setBusy(false); }
+  };
+
+  if (pick) {
+    return <ExercisePicker subtitle={shortDate(w.date)} existing={ex.map((e) => e.exerciseId ?? 0)} onBack={() => setPick(false)} onPick={(e) => {
+      setEx((p) => [...p, draftOf(e)]);
+      setPick(false);
+    }} />;
+  }
+
+  return (
+    <div className="col" style={{ gap: 12 }}>
+      {!wide ? (
+        <div className="navbar">
+          <button className="link" onClick={onCancel}>Отмена</button>
+          <b>{shortDate(w.date)}</b>
+          <button className="link" onClick={save} disabled={invalid || busy} style={{ color: invalid ? 'var(--muted)' : 'var(--acc)' }}>Сохранить</button>
+        </div>
+      ) : null}
+      <DraftList ex={ex} setEx={setEx} onAdd={() => setPick(true)} />
+      {wide ? <div className="row"><span className="grow" /><button className="btn small" onClick={save} disabled={invalid || busy}>Сохранить</button></div> : null}
     </div>
   );
 }
@@ -116,6 +132,7 @@ export function WorkoutEditScreen({ id, back }: { id: number; back?: string }) {
   if (wide) return null;
   if (q.error) return <Screen className="modal"><ErrorBox error={q.error} retry={q.reload} /></Screen>;
   if (!q.data) return <Screen className="modal"><Skeleton n={3} /></Screen>;
+  if (q.data.workout.free) return <FreeWorkoutScreen id={id} back={back} />;
   // Saving or cancelling returns to the screen it was opened from (the week, the calendar or the summary).
   const backTo = () => goBack(back ? `#/summary/${id}/${back}` : `#/summary/${id}`);
   return <Screen className="modal"><Editor w={q.data.workout} onDone={backTo} onCancel={backTo} /></Screen>;
@@ -131,13 +148,14 @@ export function WorkoutsScreen({ selected }: { selected: number | null }) {
   if (!q.data) return <Screen title="Тренировки"><Skeleton n={4} /></Screen>;
   const list = q.data.workouts;
   const planned = plannedOpen(program, t, list);
-  const todayW = list.find((w) => w.date === t);
+  const todayW = list.find((w) => !w.free && w.date === t);
   const sel = list.find((w) => w.id === selected) ?? null;
   const todayTitle = planned ? dayTitle(planned.rows, exById, WD_CAP[diffDays(t, weekStart(t))]) : null;
   return (
     <Screen title="Тренировки">
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
         <aside className="col" style={{ flex: '1 1 260px', minWidth: 0, gap: 8, maxWidth: 360 }}>
+          <a className="btn sec" href={`#/free/new/${t}/workouts`} style={{ height: 44, borderRadius: 16, fontSize: 15 }}>+ Записать тренировку</a>
           {planned && !todayW ? (
             <a href="#/workouts" className="a-in" style={{ borderRadius: 18, padding: '12px 14px', background: sel ? 'var(--card)' : 'var(--hero)', color: sel ? 'var(--ink)' : '#fff' }}>
               <b>{shortDate(t)}</b><div style={{ fontSize: 14, opacity: 0.85 }}>Сегодня · {todayTitle}</div>
@@ -148,14 +166,14 @@ export function WorkoutsScreen({ selected }: { selected: number | null }) {
             return (
               <a key={w.id} href={`#/workouts/${w.id}`} className="a-in" style={{ borderRadius: 18, padding: '12px 14px', background: on ? 'var(--hero)' : 'var(--card)', color: on ? '#fff' : 'var(--ink)' }}>
                 <b>{shortDate(w.date)}</b>
-                <div style={{ fontSize: 14, opacity: 0.85 }}>{w.title} · {w.status === 'finished' ? `${workoutStats(w).pct}%` : 'идёт'}</div>
+                <div style={{ fontSize: 14, opacity: 0.85 }}>{w.title} · {w.free ? 'без программы' : w.status === 'finished' ? `${workoutStats(w).pct}%` : 'идёт'}</div>
               </a>
             );
           })}
           {!list.length && !planned ? <div className="empty">Здесь появятся тренировки</div> : null}
         </aside>
         <section className="col" style={{ flex: '3 1 560px', minWidth: 0, gap: 14 }}>
-          {sel ? (
+          {sel?.free ? <FreeForm key={sel.id} w={sel} date={sel.date} onDone={() => go('workouts')} /> : sel ? (
             <>
               <div className="between" style={{ flexWrap: 'wrap' }}>
                 <div><div className="muted" style={{ fontWeight: 700 }}>{WD_CAP[diffDays(sel.date, weekStart(sel.date))]}, {dayMonth(sel.date)}</div><h2 className="display" style={{ fontSize: 26 }}>{sel.title}</h2></div>

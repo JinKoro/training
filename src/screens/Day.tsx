@@ -26,7 +26,7 @@ export function DayScreen({ date }: { date?: string }) {
 
   if (!wq.data) return <Screen><Skeleton n={4} /></Screen>;
   const weekWorkouts = wq.data.workouts;
-  const existing = weekWorkouts.find((w) => w.date === d);
+  const existing = weekWorkouts.find((w) => !w.free && w.date === d); // the program one (workouts outside the program don't take the day)
   const planned = plannedOpen(program, d, weekWorkouts);
   // Any not-yet-trained session of this program week can be done today instead of its own day.
   const pWeek = program ? programWeek(program, d) : null;
