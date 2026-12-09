@@ -30,7 +30,10 @@ async function call(path: string, body: Record<string, unknown>) {
  * Pushes arrive without a payload, so the service worker reads what is due from this small record
  * (Cache Storage, which both the page and the worker can reach): the rest end, and the idle reminder's time and text.
  */
-interface PushState { restAt?: number | null; remindAt?: number | null; remindText?: string; url?: string }
+interface PushState { restAt?: number | null; restTitle?: string; restText?: string; remindAt?: number | null; remindText?: string; url?: string }
+
+/** What the rest-end push says: the set that comes next — «Жим лёжа · подход 2 из 4», «60 кг × 8 повторений». */
+export interface NextSet { title: string; text: string }
 const STATE_URL = './push-state';
 async function patchState(p: PushState) {
   try {
@@ -40,12 +43,12 @@ async function patchState(p: PushState) {
   } catch { /* no Cache Storage: the generic text is shown */ }
 }
 
-export async function pushStart(seconds: number, ask = false) {
+export async function pushStart(seconds: number, next: NextSet | null, ask = false) {
   const ep = await endpoint(ask);
   if (!ep) return;
   if (seconds <= 0) return pushStop();
   const s = Math.min(1800, Math.max(1, Math.round(seconds)));
-  await patchState({ restAt: Date.now() + s * 1000 });
+  await patchState({ restAt: Date.now() + s * 1000, restTitle: next?.title ?? '', restText: next?.text ?? '' });
   await call('/start', { endpoint: ep, seconds: s });
 }
 

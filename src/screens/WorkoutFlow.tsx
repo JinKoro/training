@@ -5,7 +5,8 @@ import { mmss, showKg, schemeText, durText } from '../lib/calc';
 import { invalidate, useQuery, forget } from '../lib/query';
 import { go, scrollTop } from '../lib/router';
 import { enqueue, drained } from '../lib/sync';
-import { pushStart, pushStop, remindStart, remindStop } from '../lib/push';
+import { pushStart, pushStop, remindStart, remindStop, type NextSet } from '../lib/push';
+import { plural } from '../lib/dates';
 import type { Workout } from '../lib/types';
 import { ExerciseArt } from '../art';
 import { ErrorBox, Sheet, Skeleton } from '../ui';
@@ -70,6 +71,16 @@ function Flow({ workout }: { workout: Workout }) {
     const pw = plan(si), lp = plan(li);
     const w = !last ? pw : pw == null ? (last.w > 0 ? last.w : null) : lp == null ? pw : Math.max(0, Math.round((pw + last.w - lp) * 100) / 100);
     return { w, r: last && e.type !== 'time' ? last.r : e.reps };
+  }, [EX]);
+
+  /** What the rest-end push says about the set waiting next, from its fields as the set screen will show them. */
+  const nextSet = useCallback((ei: number, si: number, w: string, r: string): NextSet => {
+    const x = EX[ei];
+    const n = Math.max(0, Math.round(num(r) || 0));
+    const kg = num(w) > 0 ? `${show(num(w))} кг` : '';
+    const what = x.type === 'time' ? durText(n || x.reps || 60) : n > 0 ? `${n} ${plural(n, ['повторение', 'повторения', 'повторений'])}` : '';
+    const text = [kg, what].filter(Boolean).join(' × ');
+    return { title: `${x.name} · подход ${si + 1} из ${x.w.length}`, text: text ? `Пора: ${text}` : 'Пора к следующему подходу' };
   }, [EX]);
 
   /** Next set's fields. */
@@ -210,8 +221,9 @@ function Flow({ workout }: { workout: Workout }) {
     if (!nxt) { finish(log); return; }
     const rest = s.restFor?.[s.ei] ?? e.rest;
     if (rest <= 0) { goTo({ screen: 'set', log, ...at(nxt[0], nxt[1], log) }); return; }
-    goTo({ screen: 'rest', log, ...at(nxt[0], nxt[1], log), left: rest, total: rest, restEndsAt: Date.now() + rest * 1000, restOf: s.ei });
-    void pushStart(rest, true);
+    const n = at(nxt[0], nxt[1], log);
+    goTo({ screen: 'rest', log, ...n, left: rest, total: rest, restEndsAt: Date.now() + rest * 1000, restOf: s.ei });
+    void pushStart(rest, nextSet(n.ei, n.si, n.w, n.r), true);
   };
 
   const skipEx = () => {
@@ -256,7 +268,7 @@ function Flow({ workout }: { workout: Workout }) {
     const h = st.hist[st.hist.length - 1];
     syncDiff(st, h);
     if (st.screen === 'rest') void pushStop();
-    if (h.screen === 'rest' && h.left > 0) void pushStart(h.left);
+    if (h.screen === 'rest' && h.left > 0) void pushStart(h.left, nextSet(h.ei, h.si, h.w, h.r));
     setS({ ...st, ...h, restEndsAt: h.screen === 'rest' ? Date.now() + h.left * 1000 : null, hist: st.hist.slice(0, -1), menu: false, confirm: false });
   };
 
@@ -272,6 +284,8 @@ function Flow({ workout }: { workout: Workout }) {
     // The edit carries over to the set waiting next, unless its numbers were already typed by hand.
     const was = at(R.ei, R.si, st.log);
     const nw = R.screen !== 'edit' && R.w === was.w && R.r === was.r ? at(R.ei, R.si, log) : R;
+    // Rest still running and the next set's numbers changed: the rest-end push says the new ones.
+    if (R.screen === 'rest' && !restOver && st.restEndsAt && (nw.w !== R.w || nw.r !== R.r)) void pushStart((st.restEndsAt - Date.now()) / 1000, nextSet(R.ei, R.si, nw.w, nw.r));
     setS({ ...st, log, screen: restOver ? 'set' : R.screen, ei: R.ei, si: R.si, w: nw.w, r: nw.r, ret: null, restEndsAt: restOver ? null : st.restEndsAt });
   };
 
@@ -280,7 +294,7 @@ function Flow({ workout }: { workout: Workout }) {
     const st = sRef.current;
     const cur = st.restEndsAt ? Math.max(0, Math.ceil((st.restEndsAt - Date.now()) / 1000)) : 0;
     const nl = Math.max(0, cur + d);
-    void pushStart(nl);
+    void pushStart(nl, nextSet(st.ei, st.si, st.w, st.r));
     // The new length also becomes this exercise's rest for its next sets (this workout only).
     const ri = st.restOf ?? st.ei;
     const restFor = { ...st.restFor, [ri]: Math.max(0, Math.min(600, (st.restFor?.[ri] ?? EX[ri].rest) + d)) };

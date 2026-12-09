@@ -25,8 +25,8 @@ self.addEventListener('push', (event) => {
       });
       return;
     }
-    await self.registration.showNotification('Отдых окончен', {
-      body: 'Пора к следующему подходу',
+    await self.registration.showNotification(s.restTitle || 'Отдых окончен', {
+      body: s.restText || 'Пора к следующему подходу',
       tag: 'rest-timer',
       data: { url: s.url },
     });
