@@ -124,7 +124,7 @@ function Shell() {
   const fullscreen = r[0] === 'workout';
   const content = <Routes r={r} />;
   if (fullscreen && wide) return content;
-  if (fullscreen) return <div className="shell-m"><div className="scroller">{content}</div></div>;
+  if (fullscreen) return <div className="shell-m"><div className="status-bg" aria-hidden /><div className="scroller">{content}</div></div>;
   if (wide) {
     return (
       <div className="shell-d">
@@ -135,6 +135,7 @@ function Shell() {
   }
   return (
     <div className={`shell-m ${nav.bar ? 'has-bar' : ''}`}>
+      <div className="status-bg" aria-hidden />
       <div className="scroller">{content}</div>
       {nav.bar ? <><LiveBar route={r.join('/')} wide={false} /><TabBar active={nav.tab} /></> : null}
     </div>
