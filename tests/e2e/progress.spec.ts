@@ -98,8 +98,8 @@ test.describe('Progress', () => {
     const t = today();
     const wd = weekdayIdx(t);
     const p = await createProgram(user.token, { name: 'Итоговая', weeks: 4, startDate: addDays(weekStart(t), -7), days: { [wd]: [{ name: 'Жим штанги лёжа', sets: 2, reps: '5', kg: '70' }] } });
-    await logWorkout(user, addDays(t, -7), [{ name: 'Жим штанги лёжа', sets: [[70, 5], [70, 5]] }], { programId: p.id, week: 1, weekday: wd });
-    await logWorkout(user, t, [{ name: 'Жим штанги лёжа', sets: [[75, 5], [75, 4]] }], { programId: p.id, week: 2, weekday: wd });
+    await logWorkout(user, addDays(t, -7), [{ name: 'Жим штанги лёжа', sets: [[70, 5], [70, 5]] }, { name: 'Приседания со штангой', sets: [[100, 5]] }], { programId: p.id, week: 1, weekday: wd });
+    await logWorkout(user, t, [{ name: 'Жим штанги лёжа', sets: [[75, 5], [75, 4]] }, { name: 'Приседания со штангой', sets: [[110, 5]] }], { programId: p.id, week: 2, weekday: wd });
     await open(page, `program/${p.id}`);
     await page.getByRole('tab', { name: 'Итоги' }).click();
     await expect(page.getByText('Неделя 2 из 4')).toBeVisible();
@@ -107,6 +107,11 @@ test.describe('Progress', () => {
     await expect(page.getByText('2 из 4 тренировок')).toBeVisible();
     await expect(page.getByRole('img', { name: 'Сделано 2 из 4 тренировок программы, 50%' })).toBeVisible();
     await expect(page.getByText('Подходы выполнены на 100%')).toBeVisible();
+    // ordered by growth: squat 116,5 -> 128,5 (+10 %) before bench 81,5 -> 87,5 (+7 %)
+    const top = page.locator('section', { has: page.getByText('Топ-5 по прибавке', { exact: true }) }).getByRole('link');
+    await expect(top).toHaveCount(2);
+    await expect(top.first()).toContainText('Приседания со штангой');
+    await expect(top.first()).toContainText('+10%');
     const row = page.getByRole('link', { name: /Жим штанги лёжа/ });
     await expect(row).toContainText('максимум 81,5 → 87,5 кг');
     await expect(row).toContainText('+7%');

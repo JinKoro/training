@@ -360,7 +360,11 @@ export function ProgramResults({ p }: { p: Program }) {
   for (const w of ws) { const s = workoutStats(w); sd += s.done; st += s.total; }
   const pct = slots.length ? Math.min(100, Math.round((done / slots.length) * 100)) : 0;
   const C = 2 * Math.PI * 40;
-  const lifts = trends(sessions(ws)).filter((x) => x.metric === 'kg').slice(0, 6);
+  // the five lifts that grew most since the start (by %); ones done once, with nothing to compare, go last
+  const lifts = trends(sessions(ws)).filter((x) => x.metric === 'kg').map((l) => {
+    const first = l.values[0], now = Math.max(...l.values);
+    return { ...l, first, now, g: l.values.length >= 2 ? Math.round(((now - first) / first) * 100) : null };
+  }).sort((a, b) => (b.g ?? -Infinity) - (a.g ?? -Infinity)).slice(0, 5);
   return (
     <>
       <section className="card row a-in" style={{ gap: 16, padding: 16 }}>
@@ -377,10 +381,9 @@ export function ProgramResults({ p }: { p: Program }) {
       </section>
       {lifts.length ? (
         <section className="card col a-in" style={{ gap: 0, paddingBottom: 6 }}>
-          <div className="between" style={{ paddingBottom: 6 }}><b style={{ fontSize: 17 }}>Сила за программу</b><span className="sub">старт → сейчас</span></div>
+          <div className="between" style={{ paddingBottom: 6 }}><b style={{ fontSize: 17 }}>Топ-5 по прибавке</b><span className="sub">старт → сейчас</span></div>
           {lifts.map((l) => {
-            const first = l.values[0], now = Math.max(...l.values);
-            const g = l.values.length >= 2 ? Math.round(((now - first) / first) * 100) : null;
+            const { first, now, g } = l;
             const inner = (
               <>
                 <div className="grow col" style={{ gap: 0 }}>
