@@ -178,10 +178,25 @@ const groupOf = (m: string[]) => {
 };
 
 export function ExerciseFormScreen({ id }: { id?: number }) {
-  const { exById, exercises } = useApp();
+  const { exById } = useApp();
   const ex = id ? exById.get(id) : undefined;
   const editable = !id || (ex && ex.own);
-  const [name, setName] = useState(ex?.name ?? '');
+  if (!editable) return <Screen className="modal"><a className="link" href="#/exercises">‹ Упражнения</a><div className="empty">Это базовое упражнение, его нельзя менять</div></Screen>;
+  return (
+    <Screen className="modal">
+      <ExerciseForm id={id} onSaved={(e) => go('exercises', 'mine', e.id)} />
+    </Screen>
+  );
+}
+
+/**
+ * The form of an own exercise. On its screen «Отмена» goes back; inside another screen (adding an exercise to a
+ * program or workout) `onCancel` closes it and `onSaved` gets the new exercise once the list already has it.
+ */
+export function ExerciseForm({ id, initialName = '', onSaved, onCancel }: { id?: number; initialName?: string; onSaved: (e: Exercise) => void; onCancel?: () => void }) {
+  const { exById, exercises } = useApp();
+  const ex = id ? exById.get(id) : undefined;
+  const [name, setName] = useState(ex?.name ?? initialName);
   const [type, setType] = useState<'weight_reps' | 'time'>(ex?.type ?? 'weight_reps');
   const [muscles, setMuscles] = useState<string[]>(ex?.primary ?? []);
   const [kind, setKind] = useState<string | null>(ex?.kind ?? null);
@@ -200,8 +215,6 @@ export function ExerciseFormScreen({ id }: { id?: number }) {
     return best ? KINDS.filter((k) => k === kind || hit(k) === best) : KINDS;
   })();
 
-  if (!editable) return <Screen className="modal"><a className="link" href="#/exercises">‹ Упражнения</a><div className="empty">Это базовое упражнение, его нельзя менять</div></Screen>;
-
   const taken = exercises.some((e) => e.id !== id && e.name.trim().toLowerCase() === name.trim().toLowerCase());
   const valid = name.trim().length >= 2 && muscles.length > 0 && !taken;
   const save = async () => {
@@ -210,8 +223,9 @@ export function ExerciseFormScreen({ id }: { id?: number }) {
     const body = { name: name.trim(), type, kind, group: groupOf(muscles), primary: muscles, description: desc.trim() || null, rest };
     try {
       const res = id ? await api<{ exercise: Exercise }>('PUT', `/exercises/${id}`, body) : await api<{ exercise: Exercise }>('POST', '/exercises', body);
-      invalidate('/exercises');
-      go('exercises', 'mine', res.exercise.id);
+      const fresh = invalidate('/exercises');
+      if (onCancel) await fresh; // shown inside another screen: it names the exercise from the list right away
+      onSaved(res.exercise);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'exercise_exists') setDup(true); else toast(errText(e));
       setBusy(false);
@@ -219,61 +233,59 @@ export function ExerciseFormScreen({ id }: { id?: number }) {
   };
 
   return (
-    <Screen className="modal">
-      <div className="col" style={{ gap: 26, padding: '0 4px' }}>
-        <div className="navbar">
-          <a className="link" href={back} onClick={onBackClick}>Отмена</a>
-          <b>{id ? 'Изменить упражнение' : 'Новое упражнение'}</b>
-          <button className="link" disabled={!valid || busy} onClick={save} style={{ color: valid ? 'var(--acc)' : 'var(--muted)' }}>Готово</button>
-        </div>
-        <div className="field">
-          <label htmlFor="ef-name">Название</label>
-          <input id="ef-name" className="input" style={{ height: 50, borderRadius: 12 }} value={name} maxLength={80} onChange={(e) => { setName(e.target.value); setDup(false); }} aria-invalid={taken || dup} />
-          {taken || dup ? <span className="err">Такое упражнение уже есть</span> : null}
-        </div>
-        <div className="field">
-          <span className="flabel">Что записываем в подходе</span>
-          <div className="seg">
-            <button aria-pressed={type === 'weight_reps'} onClick={() => setType('weight_reps')}>Вес × повторы</button>
-            <button aria-pressed={type === 'time'} onClick={() => setType('time')}>Время</button>
-          </div>
-        </div>
-        <div className="field">
-          <span className="flabel"><span>Мышцы</span><span className="muted">до 3</span></span>
-          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-            {FORM_MUSCLES.map(([l, k]) => {
-              const on = muscles.includes(k);
-              const off = !on && muscles.length >= MAX_MUSCLES;
-              return <button key={k} aria-pressed={on} disabled={off} onClick={() => setMuscles((m) => (on ? m.filter((x) => x !== k) : m.length < MAX_MUSCLES ? [...m, k] : m))}
-                style={{ opacity: off ? 0.4 : 1, height: 40, padding: '0 14px', borderRadius: 20, fontWeight: 800, background: on ? 'var(--acc)' : 'transparent', color: on ? 'var(--onAcc)' : 'var(--ink)', border: `1px solid ${on ? 'var(--acc)' : 'var(--track)'}` }}>{l}</button>;
-            })}
-          </div>
-        </div>
-        <div className="field">
-          <span className="flabel">Картинка</span>
-          <div className="chips" style={{ gap: 10 }}>
-            {pictures.map((k) => (
-              <button key={k} aria-label={k} aria-pressed={kind === k} onClick={() => setKind(kind === k ? null : k)} style={{ borderRadius: 14, padding: 2, border: `3px solid ${kind === k ? 'var(--acc)' : 'transparent'}`, flex: 'none' }}>
-                <ExerciseArt kind={k} size={56} />
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="field">
-          <label htmlFor="ef-desc">Как выполнять <span className="muted" style={{ fontWeight: 500 }}>· необязательно</span></label>
-          <textarea id="ef-desc" rows={3} className="input" style={{ height: 'auto', padding: 12, resize: 'vertical' }} placeholder="Например: спина ровная, опускайтесь медленно" value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={2000} />
-        </div>
-        <div className="card between" style={{ borderRadius: 18, padding: '8px 12px' }}>
-          <b>Отдых по умолчанию</b>
-          <div className="row" style={{ gap: 6 }}>
-            <button className="icon-btn" style={{ background: 'var(--bg)' }} aria-label="Меньше" onClick={() => setRest((r) => Math.max(0, r - 15))}>−</button>
-            <b className="num" style={{ minWidth: 44, textAlign: 'center' }}>{mmss(rest)}</b>
-            <button className="icon-btn" style={{ background: 'var(--bg)' }} aria-label="Больше" onClick={() => setRest((r) => Math.min(600, r + 15))}>+</button>
-          </div>
-        </div>
-        {ex ? <button className="btn danger" style={{ height: 48, borderRadius: 18, fontSize: 15 }} onClick={() => setDel(true)}>Удалить упражнение</button> : null}
-        {ex ? <DeleteExercise e={ex} open={del} onClose={() => setDel(false)} /> : null}
+    <div className="col" style={{ gap: 26, padding: '0 4px' }}>
+      <div className="navbar">
+        {onCancel ? <button className="link" onClick={onCancel}>Отмена</button> : <a className="link" href={back} onClick={onBackClick}>Отмена</a>}
+        <b>{id ? 'Изменить упражнение' : 'Новое упражнение'}</b>
+        <button className="link" disabled={!valid || busy} onClick={save} style={{ color: valid ? 'var(--acc)' : 'var(--muted)' }}>Готово</button>
       </div>
-    </Screen>
+      <div className="field">
+        <label htmlFor="ef-name">Название</label>
+        <input id="ef-name" className="input" style={{ height: 50, borderRadius: 12 }} value={name} maxLength={80} onChange={(e) => { setName(e.target.value); setDup(false); }} aria-invalid={taken || dup} />
+        {taken || dup ? <span className="err">Такое упражнение уже есть</span> : null}
+      </div>
+      <div className="field">
+        <span className="flabel">Что записываем в подходе</span>
+        <div className="seg">
+          <button aria-pressed={type === 'weight_reps'} onClick={() => setType('weight_reps')}>Вес × повторы</button>
+          <button aria-pressed={type === 'time'} onClick={() => setType('time')}>Время</button>
+        </div>
+      </div>
+      <div className="field">
+        <span className="flabel"><span>Мышцы</span><span className="muted">до 3</span></span>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+          {FORM_MUSCLES.map(([l, k]) => {
+            const on = muscles.includes(k);
+            const off = !on && muscles.length >= MAX_MUSCLES;
+            return <button key={k} aria-pressed={on} disabled={off} onClick={() => setMuscles((m) => (on ? m.filter((x) => x !== k) : m.length < MAX_MUSCLES ? [...m, k] : m))}
+              style={{ opacity: off ? 0.4 : 1, height: 40, padding: '0 14px', borderRadius: 20, fontWeight: 800, background: on ? 'var(--acc)' : 'transparent', color: on ? 'var(--onAcc)' : 'var(--ink)', border: `1px solid ${on ? 'var(--acc)' : 'var(--track)'}` }}>{l}</button>;
+          })}
+        </div>
+      </div>
+      <div className="field">
+        <span className="flabel">Картинка</span>
+        <div className="chips" style={{ gap: 10 }}>
+          {pictures.map((k) => (
+            <button key={k} aria-label={k} aria-pressed={kind === k} onClick={() => setKind(kind === k ? null : k)} style={{ borderRadius: 14, padding: 2, border: `3px solid ${kind === k ? 'var(--acc)' : 'transparent'}`, flex: 'none' }}>
+              <ExerciseArt kind={k} size={56} />
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor="ef-desc">Как выполнять <span className="muted" style={{ fontWeight: 500 }}>· необязательно</span></label>
+        <textarea id="ef-desc" rows={3} className="input" style={{ height: 'auto', padding: 12, resize: 'vertical' }} placeholder="Например: спина ровная, опускайтесь медленно" value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={2000} />
+      </div>
+      <div className="card between" style={{ borderRadius: 18, padding: '8px 12px' }}>
+        <b>Отдых по умолчанию</b>
+        <div className="row" style={{ gap: 6 }}>
+          <button className="icon-btn" style={{ background: 'var(--bg)' }} aria-label="Меньше" onClick={() => setRest((r) => Math.max(0, r - 15))}>−</button>
+          <b className="num" style={{ minWidth: 44, textAlign: 'center' }}>{mmss(rest)}</b>
+          <button className="icon-btn" style={{ background: 'var(--bg)' }} aria-label="Больше" onClick={() => setRest((r) => Math.min(600, r + 15))}>+</button>
+        </div>
+      </div>
+      {ex ? <button className="btn danger" style={{ height: 48, borderRadius: 18, fontSize: 15 }} onClick={() => setDel(true)}>Удалить упражнение</button> : null}
+      {ex ? <DeleteExercise e={ex} open={del} onClose={() => setDel(false)} /> : null}
+    </div>
   );
 }

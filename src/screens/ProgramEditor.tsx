@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useApp } from '../app-context';
 import { api } from '../lib/api';
 import { DEFAULT_REST, mmss, planMinutes, programProgress, weeksText } from '../lib/calc';
 import { WD_LONG, WD_SHORT } from '../lib/dates';
 import { invalidate } from '../lib/query';
-import { go, back, onBackClick } from '../lib/router';
-import type { Plan, PlanRow, Program } from '../lib/types';
+import { go, back, getScroll, onBackClick, restoreScroll, scrollTop } from '../lib/router';
+import type { Exercise, Plan, PlanRow, Program } from '../lib/types';
 import { Screen, errText, toast } from '../ui';
 import { ExercisePicker } from './ExercisePicker';
 import { DeleteProgram, LoadChart } from './Sport';
@@ -57,7 +57,13 @@ function Editor({ mode, program, week }: { mode: 'new' | 'edit'; program?: Progr
   const [sel, setSel] = useState(() => (program ? (week && week >= 1 && week <= program.weeks ? week : Math.min(program.weeks, programProgress(program).currentWeek)) : 1));
   const [day, setDay] = useState(0);
   const [fresh, setFresh] = useState<Record<number, true>>({});
-  const [pick, setPick] = useState(false);
+  const [pick, setPickState] = useState(false);
+  // the picker replaces the editor: it opens at its top, and closing it returns to where the editor was scrolled
+  const editorScroll = useRef(0);
+  const setPick = (on: boolean) => {
+    if (on) { editorScroll.current = getScroll(); setPickState(true); scrollTop(); }
+    else { setPickState(false); restoreScroll(editorScroll.current); }
+  };
   const [plan, setPlan] = useState<EPlan>(() => (program ? toEPlan(program.plan) : {}));
   const [busy, setBusy] = useState(false);
   const [del, setDel] = useState(false);
@@ -95,7 +101,8 @@ function Editor({ mode, program, week }: { mode: 'new' | 'edit'; program?: Progr
   const canSave = act.length > 0 && !invalidRows && !busy;
   const backHref = wide ? '#/sport' : mode === 'new' ? '#/sport' : `#/program/${program!.id}`;
 
-  const defaultsFor = (exerciseId: number): Row => {
+  const defaultsFor = (ex: Exercise): Row => {
+    const exerciseId = ex.id;
     for (let w = sel - 1; w >= 1; w--) {
       for (const d of Object.keys(plan[w] ?? {})) {
         const r = plan[w][Number(d)].find((x) => x.exerciseId === exerciseId);
@@ -103,7 +110,7 @@ function Editor({ mode, program, week }: { mode: 'new' | 'edit'; program?: Progr
       }
     }
     // New in the program: the exercise's own default rest (base exercises: 3 min); editable per row below.
-    return { exerciseId, sets: '3', reps: '10', kg: '', rest: exById.get(exerciseId)?.rest ?? DEFAULT_REST };
+    return { exerciseId, sets: '3', reps: '10', kg: '', rest: ex.rest ?? DEFAULT_REST };
   };
 
   const save = async () => {
@@ -134,7 +141,7 @@ function Editor({ mode, program, week }: { mode: 'new' | 'edit'; program?: Progr
     return (
       <Screen className="modal">
         <ExercisePicker subtitle={`Неделя ${sel} · ${WD_LONG[dayX]}`} existing={list.map((r) => r.exerciseId)} onBack={() => setPick(false)}
-          onPick={(e) => { setRows((rows) => [...rows, defaultsFor(e.id)]); setFresh((f) => ({ ...f, [sel]: true })); setPick(false); }} />
+          onPick={(e) => { setRows((rows) => [...rows, defaultsFor(e)]); setFresh((f) => ({ ...f, [sel]: true })); setPick(false); }} />
       </Screen>
     );
   }

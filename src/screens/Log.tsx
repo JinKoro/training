@@ -8,10 +8,14 @@ import { ErrorBox, Screen, Skeleton } from '../ui';
 
 const SHORT_M = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 
+/** How many weeks the log shows, kept while the app is open: back from a workout lands on the same opened list. */
+let shownWeeks = 4;
+
 export function LogScreen() {
   const { programs, exById, wide } = useApp();
   const t = today();
-  const [weeks, setWeeks] = useState(4);
+  const [weeks, setWeeksState] = useState(shownWeeks);
+  const setWeeks = (fn: (w: number) => number) => setWeeksState((w) => (shownWeeks = fn(w)));
   const from = addDays(weekStart(t), -(weeks - 1) * 7);
   const q = useQuery<{ workouts: Workout[] }>(`/workouts?from=${from}&to=${t}`);
   const all = useQuery<{ workouts: Workout[] }>('/workouts');

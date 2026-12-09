@@ -137,6 +137,41 @@ test.describe('Own program editor', () => {
     await expect(page.locator('.list a', { hasText: 'Новое имя' })).toHaveCount(0);
   });
 
+  test('an own exercise is made right from «+ Упражнение»: it lands in the day, saved with the program and in «Мои упражнения»', async ({ authed: page, user }) => {
+    const p = await createProgram(user.token, { name: 'Свои', weeks: 1, days: { 2: [{ name: 'Жим штанги лёжа', sets: 3, reps: '10' }] } });
+    await open(page, `program/${p.id}/edit`);
+    const name = page.getByLabel('Название');
+    await page.getByRole('button', { name: '+ Упражнение' }).click();
+    // nothing found for the search: the form opens with the typed name
+    await page.getByLabel('Поиск').fill('Тяга санок');
+    await expect(page.getByText('Ничего не нашлось')).toBeVisible();
+    await page.getByRole('button', { name: '+ Создать «Тяга санок»' }).click();
+    await expect(page.getByText('Новое упражнение')).toBeVisible();
+    await expect(name).toHaveValue('Тяга санок');
+    // «Отмена» goes back to the list, not off the program
+    await page.getByRole('button', { name: 'Отмена' }).click();
+    await expect(page.getByRole('heading', { name: 'Добавить упражнение' })).toBeVisible();
+    await expect(page.getByLabel('Поиск')).toHaveValue('Тяга санок'); // the search is kept
+    await page.getByRole('button', { name: 'Очистить' }).click();
+    await page.getByRole('button', { name: '+ Своё упражнение' }).click();
+    await expect(name).toHaveValue('');
+    await name.fill('Тяга санок');
+    await page.getByRole('button', { name: 'Квадрицепс' }).click();
+    await page.getByRole('button', { name: 'Больше' }).click(); // rest 3:00 -> 3:15
+    await page.getByRole('button', { name: 'Готово' }).click();
+    // back in the editor with the new exercise added, its own rest
+    await expect(page.getByText('Изменить программу')).toBeVisible();
+    const r = row(page, 'Тяга санок');
+    await expect(r).toBeVisible();
+    await expect(r.getByLabel('Отдых')).toHaveValue('3:15');
+    await page.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(toast(page)).toHaveText('Сохранено');
+    const saved = (await call(user.token, 'GET', '/programs')).programs.find((x: { id: number }) => x.id === p.id);
+    const own = (await call(user.token, 'GET', '/exercises')).exercises.find((e: { name: string }) => e.name === 'Тяга санок');
+    expect(own?.own).toBe(true);
+    expect(saved.plan['1']['2'].map((x: { exerciseId: number }) => x.exerciseId)).toContain(own.id);
+  });
+
   test('cancel in the editor keeps the program unchanged; fewer weeks clamps the selected week', async ({ authed: page, user }) => {
     const p = await createProgram(user.token, { name: 'Пять недель', weeks: 5, days: { 2: [{ name: 'Жим штанги лёжа', sets: 3, reps: '10' }] } });
     await open(page, `program/${p.id}/edit`);

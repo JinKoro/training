@@ -3,6 +3,8 @@ import { useApp } from '../app-context';
 import { exerciseSubtitle } from '../lib/calc';
 import type { Exercise } from '../lib/types';
 import { ExerciseArt } from '../art';
+import { scrollTop } from '../lib/router';
+import { ExerciseForm } from './Exercises';
 
 /** Filter chips: body-part groups, plus "m:<muscle>" for a muscle (glutes are part of legs but worth their own chip). */
 export const GROUP_CHIPS: [string, string | null][] = [['Все', null], ['Ноги', 'legs'], ['Ягодицы', 'm:glutes'], ['Спина', 'back'], ['Грудь', 'chest'], ['Плечи', 'shoulders'], ['Руки', 'arms'], ['Пресс', 'abs'], ['Кардио', 'cardio'], ['Разминка', 'warmup'], ['Мои', 'own']];
@@ -28,12 +30,19 @@ export function SearchInput({ value, onChange, placeholder = 'Поиск', id, o
   );
 }
 
-/** Inline picker (not a modal): replaces the parent content while open. */
+/**
+ * Inline picker (not a modal): replaces the parent content while open. «+ Своё упражнение» opens the new-exercise
+ * form right here; the saved exercise is picked at once.
+ */
 export function ExercisePicker({ subtitle, existing, onPick, onBack }: { subtitle: string; existing: number[]; onPick: (e: Exercise) => void; onBack: () => void }) {
   const { exercises } = useApp();
   const [q, setQ] = useState('');
   const [g, setG] = useState(0);
+  const [creating, setCreating] = useState(false);
   const list = filterExercises(exercises, GROUP_CHIPS[g][1], q);
+  if (creating) return <ExerciseForm initialName={q.trim()} onSaved={onPick} onCancel={() => setCreating(false)} />;
+  const create = () => { setCreating(true); scrollTop(); };
+  const typed = q.trim();
   return (
     <div className="col" style={{ gap: 12 }}>
       <div><button className="link" onClick={onBack}>‹ Назад</button></div>
@@ -44,6 +53,9 @@ export function ExercisePicker({ subtitle, existing, onPick, onBack }: { subtitl
       <SearchInput value={q} onChange={setQ} />
       <div className="chips">{GROUP_CHIPS.map(([l], i) => <button key={l} className="chip" aria-pressed={g === i} onClick={() => setG(i)}>{l}</button>)}</div>
       <div className="col" style={{ gap: 8 }}>
+        <button className="item" onClick={create} style={{ minHeight: 60, borderRadius: 18, color: 'var(--acc)', fontWeight: 800 }}>
+          {typed && !list.length ? `+ Создать «${typed}»` : '+ Своё упражнение'}
+        </button>
         {list.map((e) => {
           const has = existing.includes(e.id);
           return (

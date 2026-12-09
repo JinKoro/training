@@ -1,4 +1,4 @@
-import { test, expect, open, sheet, toast, tab, today, weekdayIdx, createProgram, call, type Page, type User } from './fixtures';
+import { test, expect, open, sheet, toast, tab, today, addDays, weekdayIdx, createProgram, call, type Page, type User } from './fixtures';
 
 async function setup(user: User, weeks = 2) {
   const wd = weekdayIdx(today());
@@ -371,5 +371,37 @@ test.describe('Workout flow', () => {
     await expect(page).toHaveURL(/#\/log$/);
     await page.waitForTimeout(1000);
     expect(failed).toEqual([]);
+  });
+});
+
+test.describe('Back keeps the list where it was', () => {
+  test('journal: «Показать ещё» and the scroll survive opening a workout and «‹ Назад»', async ({ authed: page, user }) => {
+    // a finished workout every other day for 10 weeks: more than the first 4 weeks the journal shows
+    for (let i = 1; i <= 70; i += 2) {
+      await call(user.token, 'POST', '/workouts', {
+        date: addDays(today(), -i), title: `Т${i}`, status: 'finished',
+        exercises: [{ exerciseId: null, name: 'Жим штанги лёжа', type: 'weight_reps', rest: 60, sets: [{ plannedWeight: 40, plannedReps: 5, weight: 40, reps: 5 }] }],
+      });
+    }
+    await open(page, 'log');
+    await page.getByRole('button', { name: 'Показать ещё 2 недели' }).click();
+    const far = page.getByRole('link', { name: /Т3[0-9]\b/ }).last();
+    await far.scrollIntoViewIfNeeded();
+    const scroller = page.locator('.scroller');
+    const before = await scroller.evaluate((el) => el.scrollTop);
+    expect(before).toBeGreaterThan(300);
+    const title = (await far.locator('b').nth(1).textContent())!;
+    await far.click();
+    await expect(page).toHaveURL(/#\/summary\//);
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+    await page.getByRole('link', { name: '‹ Назад' }).click();
+    await expect(page).toHaveURL(/#\/log$/);
+    await expect(page.getByRole('link', { name: new RegExp(`${title}\\b`) })).toBeInViewport();
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(before - 5);
+    // a fresh visit from the tab bar starts at the top
+    await tab(page, 'Спорт').click();
+    await tab(page, 'Неделя').click();
+    await tab(page, 'Журнал').click();
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(0);
   });
 });
