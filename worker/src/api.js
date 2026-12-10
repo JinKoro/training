@@ -96,7 +96,7 @@ function normStatements(env, userId, date, norms) {
 
 async function me(env, user) {
   return {
-    user: { id: user.id, email: user.email, theme: user.theme, goal: user.goal, createdAt: user.created_at, role: user.role === 'admin' ? 'admin' : 'user', hasPassword: !!user.password_hash },
+    user: { id: user.id, email: user.email, theme: user.theme, goal: user.goal, createdAt: user.created_at, role: user.role === 'admin' ? 'admin' : 'user', hasPassword: !!user.password_hash, demo: isDemo(env, user) },
     profile: await currentProfile(env, user.id),
     norms: await normsHistory(env, user.id),
   };
@@ -535,6 +535,9 @@ const metricOf = (m) => (CIRCS.includes(m) || m in PROFILE_METRICS ? m : fail(40
 
 // ---------- sign-in ----------
 
+/** The shared demo account: anyone gets in without a password, so nobody may delete it or change its password. */
+const isDemo = (env, user) => !!env.DEMO_EMAIL && user.email === env.DEMO_EMAIL;
+
 /** The user for an e-mail and password, or 401; limits failed tries per e-mail and per address in LOGIN_WINDOW. */
 async function passwordLogin(env, request, email, password) {
   const now = Date.now();
@@ -597,6 +600,11 @@ export async function handleApi(request, env, path) {
       const user = await passwordLogin(env, request, email, body.password);
       return ok({ token: await createSession(env, user.id) });
     }
+    if (method === 'POST' && seg[1] === 'demo') {
+      const user = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(env.DEMO_EMAIL ?? '').first();
+      if (!user) fail(404, 'not_found');
+      return ok({ token: await createSession(env, user.id) });
+    }
     if (method === 'POST' && seg[1] === 'google' && seg[2] === 'start') {
       const body = await readJson(request);
       return ok(await startGoogle(env, request, { challenge: body.challenge, purpose: oneOf(body.purpose, 'purpose', ['login', 'confirm']) }));
@@ -642,6 +650,7 @@ export async function handleApi(request, env, path) {
   if (seg[0] === 'me') {
     if (seg.length === 1 && method === 'GET') return ok(await me(env, user));
     if (seg.length === 1 && method === 'DELETE') {
+      if (isDemo(env, user)) fail(403, 'demo_account');
       // Delete the account for good (the password confirms it, or Google when there is none). Everything of the user goes with it (ON DELETE CASCADE);
       // products they added to the shared library stay, without the author (created_by → NULL).
       const body = await readJson(request);
@@ -720,6 +729,7 @@ export async function handleApi(request, env, path) {
       }
     }
     if (seg[1] === 'password' && method === 'POST') {
+      if (isDemo(env, user)) fail(403, 'demo_account');
       const body = await readJson(request);
       if (user.password_hash && !(await verifyPassword(String(body.current ?? ''), user))) fail(400, 'bad_password', 'current');
       const next = typeof body.next === 'string' ? body.next : '';

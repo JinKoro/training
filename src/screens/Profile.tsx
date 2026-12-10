@@ -69,11 +69,11 @@ export function ProfileScreen() {
           : <>{row('#/profile/norms', 'Обычный день', `${fmt(kcal(n.rest))} ккал ›`)}{row('#/profile/norms', 'День тренировки', 'Не задано ›')}</>}
         {row('#/profile/body', 'Данные и замеры', '›')}
       </div>
-      <span className="label">Безопасность</span>
+      {me.user.demo ? null : <><span className="label">Безопасность</span>
       <div className="list">
         {row('#/profile/password', 'Пароль', me.user.hasPassword === false ? 'Задать ›' : 'Сменить ›')}
         {row('#/profile/delete', 'Удалить аккаунт', '›', true)}
-      </div>
+      </div></>}
     </>
   );
   if (wide) {

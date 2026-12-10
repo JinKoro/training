@@ -6,7 +6,7 @@ import { vEmail, vName, vPassword } from '../lib/validate';
 import { EnergyFlow, emptyEnergyForm, type EnergyForm } from './Energy';
 import { GoogleButton, GoogleFinish, Or } from './Google';
 import { ExerciseArt, FoodArt, Logo } from '../art';
-import { Beta, Field, PasswordInput } from '../ui';
+import { Beta, Field, PasswordInput, toast } from '../ui';
 
 const standalone = () => (navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches;
 
@@ -75,6 +75,14 @@ function Login({ onAuthed, wide }: { onAuthed: (t: string) => void; wide?: boole
     } finally { setBusy(false); }
   };
 
+  /** The shared account filled with examples; no password. */
+  const demo = async () => {
+    if (busy) return;
+    setBusy(true);
+    try { onAuthed((await api<{ token: string }>('POST', '/auth/demo')).token); }
+    catch (err) { setBusy(false); toast(err instanceof ApiError && err.code === 'network' ? 'Нет связи с сервером' : 'Не получилось открыть демо-аккаунт'); }
+  };
+
   return (
     <form onSubmit={submit} className="col" style={{ gap: 14, flex: 1 }}>
       {!wide ? <div className="row" style={{ gap: 12, marginBottom: 24 }}><Logo /><span className="display" style={{ fontSize: 26 }}>Подход</span><Beta /></div> : null}
@@ -88,6 +96,7 @@ function Login({ onAuthed, wide }: { onAuthed: (t: string) => void; wide?: boole
       <button className="btn big" style={{ marginTop: 6 }} disabled={busy || !email || !password}>Войти</button>
       <Or />
       <GoogleButton goal="login">Войти через Google</GoogleButton>
+      <button type="button" className="btn outline" onClick={() => void demo()} disabled={busy}>Войти в демо-аккаунт</button>
       {wide ? <div style={{ marginTop: 8 }}><InstallHint wide /></div> : null}
       {!wide ? (
         <div className="col" style={{ marginTop: 'auto', paddingTop: 32, gap: 8, textAlign: 'center' }}>

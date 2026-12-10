@@ -1,4 +1,4 @@
-import { test, expect, registerUser, login, open, tab, fmt } from './fixtures';
+import { API, test, expect, registerUser, login, open, tab, fmt } from './fixtures';
 import { energy, suggestNorms, kcal } from '../../src/lib/calc';
 
 test.describe('Registration wizard', () => {
@@ -272,4 +272,14 @@ test.describe('Delete the account', () => {
     await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('podhod-token'))).toBeNull();
   });
+});
+
+test('«Войти в демо-аккаунт» opens the shared account; no password or deleting in its profile', async ({ page }) => {
+  await fetch(`${API}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'test@podhod.test', password: 'password123', name: 'Демо' }) });
+  await open(page, 'login');
+  await page.getByRole('button', { name: 'Войти в демо-аккаунт' }).click();
+  await tab(page, 'Профиль').click();
+  await expect(page.getByText('test@podhod.test')).toBeVisible();
+  await expect(page.getByText('Удалить аккаунт')).toHaveCount(0);
+  await expect(page.getByText('Сменить ›')).toHaveCount(0);
 });

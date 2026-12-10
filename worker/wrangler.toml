@@ -12,6 +12,8 @@ tag = "v1"
 new_sqlite_classes = ["RestTimer"]
 
 [vars]
+# The account «Войти в демо-аккаунт» opens without a password, for anyone.
+DEMO_EMAIL = "test@podhod.test"
 GOOGLE_CLIENT_ID = "637757631677-ouj6108spnmpe9qegjrnk3rut9qkgg3q.apps.googleusercontent.com"
 VAPID_PUBLIC_KEY = "BBNp3N111r3Hl06kNkE5fWo5WCRQzqmlw_9f7afJTTgo0erK2NopkenjQqXLavUO6QhWLIFPLCuABTUiA__JeT8"
 
