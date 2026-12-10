@@ -10,6 +10,7 @@ export const PORT = 8790;
 const BASE = `http://localhost:${PORT}`;
 
 let proc: ChildProcess | null = null;
+let google: ChildProcess | null = null;
 
 async function waitUp(deadline: number) {
   while (Date.now() < deadline) {
@@ -28,8 +29,10 @@ export async function setup() {
   execSync(`npx wrangler@4 d1 migrations apply training --local --persist-to ${JSON.stringify(state)}`, {
     cwd: workerDir, stdio: 'pipe', env: { ...process.env, CI: '1' },
   });
+  google = spawn('node', [path.resolve(here, '../fake-google.mjs'), '8792'], { stdio: 'inherit' });
   let log = '';
-  proc = spawn('npx', ['wrangler@4', 'dev', '--local', '--port', String(PORT), '--persist-to', state, '--show-interactive-dev-session=false'], {
+  proc = spawn('npx', ['wrangler@4', 'dev', '--local', '--port', String(PORT), '--persist-to', state, '--show-interactive-dev-session=false',
+    '--var', 'GOOGLE_TOKEN_URL:http://localhost:8792/token', '--var', 'GOOGLE_CLIENT_SECRET:test-secret'], {
     cwd: workerDir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1' }, detached: true,
   });
   proc.stdout?.on('data', (d) => { log += d; });
@@ -44,6 +47,7 @@ export async function setup() {
 }
 
 export async function teardown() {
+  google?.kill();
   if (!proc || proc.pid == null) return;
   try { process.kill(-proc.pid, 'SIGTERM'); } catch { /* gone */ }
   await new Promise((r) => setTimeout(r, 500));

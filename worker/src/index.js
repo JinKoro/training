@@ -17,7 +17,7 @@ export default {
       }
       return json(request, { error: 'not_found' }, 404);
     } catch (error) {
-      if (error instanceof HttpError) return json(request, { error: error.code, field: error.field }, error.status);
+      if (error instanceof HttpError) return json(request, { error: error.code, field: error.field, ...error.extra }, error.status);
       console.error(error);
       return json(request, { error: 'server_error' }, 500);
     }

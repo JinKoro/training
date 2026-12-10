@@ -3,6 +3,7 @@ import { api, ApiError, setToken } from '../lib/api';
 import { useRoute } from '../lib/router';
 import { vEmail, vName, vPassword } from '../lib/validate';
 import { EnergyFlow, emptyEnergyForm, type EnergyForm } from './Energy';
+import { GoogleButton, GoogleFinish, Or } from './Google';
 import { ExerciseArt, FoodArt, Logo } from '../art';
 import { Beta, Field, PasswordInput } from '../ui';
 
@@ -26,7 +27,11 @@ function InstallHint({ wide }: { wide?: boolean }) {
 export function AuthScreen({ wide, onAuthed }: { wide: boolean; onAuthed: (token: string) => void }) {
   const r = useRoute();
   const mode = r[0] === 'register' ? 'register' : 'login';
-  if (!wide) return <div className="page modal" style={{ minHeight: '100dvh', paddingTop: 'calc(40px + var(--safe-top))' }}>{mode === 'login' ? <Login onAuthed={onAuthed} /> : <Register onAuthed={onAuthed} />}</div>;
+  const [made, setMade] = useState<string | null>(null); // a new account made through Google: steps 2-4 are left
+  // Stored at once, like after step 1 of the ordinary sign-up: the app opens signed in if closed mid-way.
+  const google = made ? <BodySteps token={made} onAuthed={onAuthed} wide={wide} />
+    : r[0] === 'google' ? <GoogleFinish key={r[1]} result={r[1] ?? ''} onAuthed={onAuthed} onNew={(t) => { setToken(t); setMade(t); }} /> : null;
+  if (!wide) return <div className="page modal" style={{ minHeight: '100dvh', paddingTop: 'calc(40px + var(--safe-top))' }}>{google ?? (mode === 'login' ? <Login onAuthed={onAuthed} /> : <Register onAuthed={onAuthed} />)}</div>;
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', minHeight: '100dvh' }}>
       <section style={{ flex: '1 1 520px', background: 'var(--hero)', color: '#fff', padding: 56, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 32 }}>
@@ -38,11 +43,11 @@ export function AuthScreen({ wide, onAuthed }: { wide: boolean; onAuthed: (token
       </section>
       <section style={{ flex: '1 1 480px', padding: 56, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div className="col" style={{ width: '100%', maxWidth: 400, gap: 16 }}>
-          <div className="seg">
+          {google ? null : <div className="seg">
             <button aria-pressed={mode === 'login'} onClick={() => { location.hash = '#/login'; }}>Вход</button>
             <button aria-pressed={mode === 'register'} onClick={() => { location.hash = '#/register'; }}>Регистрация</button>
-          </div>
-          {mode === 'login' ? <Login onAuthed={onAuthed} wide /> : <Register onAuthed={onAuthed} wide />}
+          </div>}
+          {google ?? (mode === 'login' ? <Login onAuthed={onAuthed} wide /> : <Register onAuthed={onAuthed} wide />)}
         </div>
       </section>
     </div>
@@ -80,6 +85,8 @@ function Login({ onAuthed, wide }: { onAuthed: (t: string) => void; wide?: boole
         <PasswordInput id="li-pass" autoComplete="current-password" value={password} onChange={setPassword} invalid={!!bad} required />
       </Field>
       <button className="btn big" style={{ marginTop: 6 }} disabled={busy || !email || !password}>Войти</button>
+      <Or />
+      <GoogleButton goal="login">Войти через Google</GoogleButton>
       {wide ? <div style={{ marginTop: 8 }}><InstallHint wide /></div> : null}
       {!wide ? (
         <div className="col" style={{ marginTop: 'auto', paddingTop: 32, gap: 8, textAlign: 'center' }}>
@@ -94,7 +101,6 @@ function Login({ onAuthed, wide }: { onAuthed: (t: string) => void; wide?: boole
 
 function Register({ onAuthed, wide }: { onAuthed: (t: string) => void; wide?: boolean }) {
   const [f, setF] = useState({ name: '', email: '', password: '', password2: '' });
-  const [init] = useState<EnergyForm>(emptyEnergyForm);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [serverErr, setServerErr] = useState<{ field: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -123,29 +129,9 @@ function Register({ onAuthed, wide }: { onAuthed: (t: string) => void; wide?: bo
       else setServerErr({ field: 'form', text: err instanceof ApiError && err.code === 'network' ? 'Нет связи с сервером' : 'Не получилось создать аккаунт' });
     } finally { setBusy(false); }
   };
-  const finish = async (body: Record<string, unknown> | null) => {
-    if (busy || !token) return;
-    setBusy(true); setServerErr(null);
-    try {
-      if (body) await api('PUT', '/me/profile', body);
-      onAuthed(token);
-    } catch (err) {
-      setServerErr({ field: 'form', text: err instanceof ApiError && err.code === 'network' ? 'Нет связи с сервером' : 'Не получилось сохранить' });
-      setBusy(false);
-    }
-  };
-
-  const flow = token ? (
-    <div className="col" style={{ flex: 1 }}>
-      <EnergyFlow mode="register" init={init} wide={!!wide} busy={busy} error={serverErr?.field === 'form' ? serverErr.text : null}
-        onDone={(r) => void finish({ ...r.profile, goal: r.goal, norms: r.norms })}
-        onSkip={(done) => void finish(Object.keys(done).length ? done : null)} />
-    </div>
-  ) : null;
+  if (token) return <BodySteps token={token} onAuthed={onAuthed} wide={wide} />;
   return (
-    <>
-    {flow}
-    {!token ? <form className="col" style={{ gap: 18, flex: 1 }} onSubmit={(e) => { e.preventDefault(); if (ok1) void create(); else setTouched({ name: true, email: true, password: true, password2: true }); }}>
+    <form className="col" style={{ gap: 18, flex: 1 }} onSubmit={(e) => { e.preventDefault(); if (ok1) void create(); else setTouched({ name: true, email: true, password: true, password2: true }); }}>
       <div className="between">
         {!wide ? <a className="link" href="#/login">‹ Вход</a> : <span />}
         <span className="muted" style={{ fontWeight: 700 }}>Шаг 1 из 4</span>
@@ -161,7 +147,33 @@ function Register({ onAuthed, wide }: { onAuthed: (t: string) => void; wide?: bo
       <div style={{ flex: 1 }} />
       {serverErr?.field === 'form' ? <span className="err">{serverErr.text}</span> : null}
       <button className="btn big" disabled={!ok1 || busy}>Создать аккаунт</button>
-    </form> : null}
-    </>
+      <Or />
+      <GoogleButton goal="login">Продолжить с Google</GoogleButton>
+    </form>
+  );
+}
+
+/** Steps 2-4 of sign-up, for an account that already exists (made by e-mail or through Google). */
+function BodySteps({ token, onAuthed, wide }: { token: string; onAuthed: (t: string) => void; wide?: boolean }) {
+  const [init] = useState<EnergyForm>(emptyEnergyForm);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const finish = async (body: Record<string, unknown> | null) => {
+    if (busy) return;
+    setBusy(true); setErr(null);
+    try {
+      if (body) await api('PUT', '/me/profile', body);
+      onAuthed(token);
+    } catch (e) {
+      setErr(e instanceof ApiError && e.code === 'network' ? 'Нет связи с сервером' : 'Не получилось сохранить');
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="col" style={{ flex: 1 }}>
+      <EnergyFlow mode="register" init={init} wide={!!wide} busy={busy} error={err}
+        onDone={(r) => void finish({ ...r.profile, goal: r.goal, norms: r.norms })}
+        onSkip={(done) => void finish(Object.keys(done).length ? done : null)} />
+    </div>
   );
 }

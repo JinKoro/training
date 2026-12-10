@@ -52,7 +52,7 @@ test.describe('Desktop layout (1440×900)', () => {
     await expect(page.getByText('Шаг 1 из 4')).toBeVisible();
     expect(await layoutProblems(page)).toEqual([]);
     await page.getByRole('button', { name: 'Вход' }).click();
-    await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
   });
 
   test('Спорт: programs open in the editor; create and delete there', async ({ authed: page, user }) => {

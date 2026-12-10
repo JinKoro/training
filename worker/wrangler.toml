@@ -12,6 +12,7 @@ tag = "v1"
 new_sqlite_classes = ["RestTimer"]
 
 [vars]
+GOOGLE_CLIENT_ID = "637757631677-ouj6108spnmpe9qegjrnk3rut9qkgg3q.apps.googleusercontent.com"
 VAPID_PUBLIC_KEY = "BBNp3N111r3Hl06kNkE5fWo5WCRQzqmlw_9f7afJTTgo0erK2NopkenjQqXLavUO6QhWLIFPLCuABTUiA__JeT8"
 
 [[d1_databases]]

@@ -9,6 +9,12 @@ export function isAllowedOrigin(request) {
   return origin === null || ALLOWED_ORIGINS.has(origin);
 }
 
+/** The app's address on the page the request came from. */
+export function returnUrl(request) {
+  const origin = request.headers.get('Origin');
+  return `${ALLOWED_ORIGINS.has(origin) ? origin : 'https://jinkoro.github.io'}/training/`;
+}
+
 export function corsHeaders(request) {
   const origin = request.headers.get('Origin');
   return {
@@ -28,16 +34,17 @@ export function json(request, body, status = 200) {
 }
 
 export class HttpError extends Error {
-  constructor(status, code, field) {
+  constructor(status, code, field, extra) {
     super(code);
     this.status = status;
     this.code = code;
     this.field = field;
+    this.extra = extra;
   }
 }
 
-export const fail = (status, code, field) => {
-  throw new HttpError(status, code, field);
+export const fail = (status, code, field, extra) => {
+  throw new HttpError(status, code, field, extra);
 };
 
 export async function readJson(request) {

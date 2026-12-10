@@ -219,7 +219,7 @@ test.describe('Login / logout', () => {
     await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('podhod-token'))).toBeNull();
 
-    const btn = page.getByRole('button', { name: 'Войти' });
+    const btn = page.getByRole('button', { name: 'Войти', exact: true });
     await expect(btn).toBeDisabled();
     await page.getByLabel('Почта').fill(user.email);
     await page.getByLabel('Пароль', { exact: true }).fill('wrong-password');

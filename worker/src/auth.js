@@ -26,14 +26,17 @@ function sameHex(a, b) {
 }
 
 export async function verifyPassword(password, user) {
+  if (!user.password_hash) return false; // made through Google, no password set
   const { hash } = await hashPassword(password, user.password_salt);
   return sameHex(hash, user.password_hash);
 }
 
-const sha256 = async (text) => toHex(await crypto.subtle.digest('SHA-256', encoder.encode(text)));
+export const randomToken = () => toHex(crypto.getRandomValues(new Uint8Array(32)));
+
+export const sha256 = async (text) => toHex(await crypto.subtle.digest('SHA-256', encoder.encode(text)));
 
 export async function createSession(env, userId) {
-  const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
+  const token = randomToken();
   const now = Date.now();
   await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
     .bind(await sha256(token), userId, now, now + SESSION_DAYS * 86_400_000)

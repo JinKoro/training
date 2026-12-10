@@ -52,8 +52,9 @@ export default defineConfig({
     },
   ],
   webServer: [
+    { command: 'node tests/fake-google.mjs 8793', cwd: root, port: 8793, reuseExistingServer: false },
     {
-      command: `rm -rf "${state}" && npx wrangler@4 d1 migrations apply training --local --persist-to "${state}" && npx wrangler@4 dev --local --port 8791 --persist-to "${state}"`,
+      command: `rm -rf "${state}" && npx wrangler@4 d1 migrations apply training --local --persist-to "${state}" && npx wrangler@4 dev --local --port 8791 --persist-to "${state}" --var GOOGLE_TOKEN_URL:http://localhost:8793/token --var GOOGLE_CLIENT_SECRET:test-secret`,
       cwd: path.join(root, 'worker'),
       url: `${API}/api/me`, // 401 counts as "up"
       reuseExistingServer: false,

@@ -5,11 +5,13 @@ import { activeProgram, fmt, hasNorm, kcal, programWeek, setNormFor, suggestNorm
 import { ageFrom, today, WD_SHORT, weekDays, weekStart } from '../lib/dates';
 import { useDays } from '../lib/hooks';
 import { clearCache, invalidate } from '../lib/query';
-import { go, onBackClick } from '../lib/router';
+import { go, onBackClick, replace } from '../lib/router';
 import type { Macros, Me, Sex } from '../lib/types';
 import { birthToInput, maskBirth, numIn, parseBirth, vBirth, vFat, vHeight, vName, vPassword, vSteps, vWeight, years } from '../lib/validate';
 import { EnergyFlow, energyFormFrom, type EnergyResult, FoodQualityNote } from './Energy';
 import { BodyFigure } from '../art/Body';
+import { GoogleButton, googleErrText } from './Google';
+import { endGoogleTrip, googleProof, isGoogleCode } from '../lib/google';
 import { MeasuresCard } from './Measures';
 import { Field, Screen, Sheet, errText, toast, PasswordInput } from '../ui';
 
@@ -69,7 +71,7 @@ export function ProfileScreen() {
       </div>
       <span className="label">Безопасность</span>
       <div className="list">
-        {row('#/profile/password', 'Пароль', 'Сменить ›')}
+        {row('#/profile/password', 'Пароль', me.user.hasPassword === false ? 'Задать ›' : 'Сменить ›')}
         {row('#/profile/delete', 'Удалить аккаунт', '›', true)}
       </div>
     </>
@@ -450,18 +452,23 @@ export function RecalcScreen() {
   );
 }
 
-function PasswordForm({ onDone, wide }: { onDone: () => void; wide?: boolean }) {
+/** `google`: the account has no password yet, this is Google's one-time code that confirmed the person. */
+function PasswordForm({ onDone, wide, google }: { onDone: () => void; wide?: boolean; google?: string }) {
   const [f, setF] = useState({ cur: '', next: '', next2: '' });
   const [bad, setBad] = useState(false);
   const [busy, setBusy] = useState(false);
   const eNext = f.next ? vPassword(f.next) : null;
   const e2 = f.next2 && f.next2 !== f.next ? 'Пароли не совпадают' : null;
-  const valid = f.cur && f.next && !vPassword(f.next) && f.next === f.next2;
+  const valid = (google || f.cur) && f.next && !vPassword(f.next) && f.next === f.next2;
   const save = async () => {
     if (!valid || busy) return;
     setBusy(true);
-    try { await api('POST', '/me/password', { current: f.cur, next: f.next }); toast('Пароль изменён'); onDone(); }
-    catch (e) { if (e instanceof ApiError && e.code === 'bad_password') setBad(true); else toast(errText(e)); }
+    try {
+      await api('POST', '/me/password', google ? { google: googleProof(google), next: f.next } : { current: f.cur, next: f.next });
+      if (google) { endGoogleTrip(); await invalidate('/me'); }
+      toast(google ? 'Пароль задан' : 'Пароль изменён'); onDone();
+    }
+    catch (e) { if (e instanceof ApiError && e.code === 'bad_password') setBad(true); else { toast(googleErrText(e) ?? errText(e)); if (googleErrText(e)) replace('profile', 'password'); } }
     finally { setBusy(false); }
   };
   const inp = (k: keyof typeof f, label: string, ac: string, err: string | null) => (
@@ -472,7 +479,7 @@ function PasswordForm({ onDone, wide }: { onDone: () => void; wide?: boolean }) 
   );
   return (
     <div className="col" style={{ gap: 14 }}>
-      {inp('cur', 'Текущий пароль', 'current-password', bad ? 'Неверный пароль' : null)}
+      {google ? null : inp('cur', 'Текущий пароль', 'current-password', bad ? 'Неверный пароль' : null)}
       {inp('next', 'Новый пароль', 'new-password', eNext)}
       {inp('next2', 'Новый пароль ещё раз', 'new-password', e2)}
       <button className="btn" style={{ height: wide ? 52 : 58 }} disabled={!valid || busy} onClick={save}>{wide ? 'Сохранить пароль' : 'Сохранить'}</button>
@@ -480,15 +487,23 @@ function PasswordForm({ onDone, wide }: { onDone: () => void; wide?: boolean }) 
   );
 }
 
-export function PasswordScreen() {
-  const { wide } = useApp();
+export function PasswordScreen({ google }: { google?: string }) {
+  const { wide, me } = useApp();
+  const first = me.user.hasPassword === false;
+  const title = first ? 'Новый пароль' : 'Смена пароля';
+  const form = first && !isGoogleCode(google) ? (
+    <div className="col" style={{ gap: 14 }}>
+      <span className="muted" style={{ lineHeight: 1.45 }}>Вы входите через Google. Чтобы задать пароль, подтвердите, что это вы.</span>
+      <GoogleButton goal="password">Подтвердить через Google</GoogleButton>
+    </div>
+  ) : <PasswordForm wide={wide} google={first ? google : undefined} onDone={() => go('profile')} />;
   if (wide) {
     return (
       <Screen>
         <a className="link" href="#/profile">‹ Профиль</a>
         <div className="card col a-in" style={{ borderRadius: 22, padding: 24, maxWidth: 480, gap: 16 }}>
-          <h1 className="display" style={{ fontSize: 26 }}>Смена пароля</h1>
-          <PasswordForm wide onDone={() => go('profile')} />
+          <h1 className="display" style={{ fontSize: 26 }}>{title}</h1>
+          {form}
         </div>
       </Screen>
     );
@@ -496,25 +511,30 @@ export function PasswordScreen() {
   return (
     <Screen className="modal">
       <a className="link" href="#/profile">‹ Профиль</a>
-      <h1 className="h1" style={{ fontSize: 26 }}>Смена пароля</h1>
-      <PasswordForm onDone={() => go('profile')} />
+      <h1 className="h1" style={{ fontSize: 26 }}>{title}</h1>
+      {form}
     </Screen>
   );
 }
 
-export function DeleteAccountScreen() {
-  const { wide } = useApp();
+export function DeleteAccountScreen({ google }: { google?: string }) {
+  const { wide, me } = useApp();
+  const byGoogle = me.user.hasPassword === false; // no password to ask for: Google confirms instead
+  const confirmed = byGoogle && isGoogleCode(google);
   const [pass, setPass] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const del = async () => {
-    if (!pass || busy) return;
+    if (!(pass || confirmed) || busy) return;
     setBusy(true); setErr(null);
     try {
-      await api('DELETE', '/me', { password: pass });
+      await api('DELETE', '/me', confirmed ? { google: googleProof(google) } : { password: pass });
+      endGoogleTrip();
       setToken(null); clearCache(); location.hash = '#/login'; location.reload();
     } catch (e) {
       setErr(e instanceof ApiError && e.code === 'bad_password' ? 'Неверный пароль' : errText(e));
+      const g = googleErrText(e);
+      if (g) { toast(g); replace('profile', 'delete'); }
       setBusy(false);
     }
   };
@@ -526,10 +546,11 @@ export function DeleteAccountScreen() {
         <div className="col" style={{ gap: 6 }}><b>Останется</b><span className="muted" style={{ lineHeight: 1.45 }}>Продукты, которые вы добавили в общую библиотеку, — без вашего имени.</span></div>
       </section>
       <section className="card col a-in" style={{ gap: 12 }}>
-        <Field label="Пароль для подтверждения" id="del-pass" error={err}>
+        {byGoogle ? (confirmed ? <>{err ? <span className="err">{err}</span> : <span className="muted">Google подтвердил, что это вы.</span>}</>
+          : <GoogleButton goal="delete">Подтвердить через Google</GoogleButton>) : <Field label="Пароль для подтверждения" id="del-pass" error={err}>
           <PasswordInput id="del-pass" autoComplete="current-password" value={pass} onChange={(v) => { setPass(v); setErr(null); }} invalid={!!err} />
-        </Field>
-        <button className="btn big" disabled={!pass || busy} onClick={() => void del()} style={pass ? { background: 'var(--warn)', color: '#fff' } : undefined}>Удалить аккаунт навсегда</button>
+        </Field>}
+        <button className="btn big" disabled={!(pass || confirmed) || busy} onClick={() => void del()} style={pass || confirmed ? { background: 'var(--warn)', color: '#fff' } : undefined}>Удалить аккаунт навсегда</button>
         <a className="btn sec" href="#/profile" onClick={onBackClick}>Отмена</a>
       </section>
     </div>

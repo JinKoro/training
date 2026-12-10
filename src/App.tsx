@@ -8,6 +8,7 @@ import { AppContext, useApp, type AppCtx } from './app-context';
 import { Icon, Logo, LOGOUT_ICON_D, SIDEBAR_ITEMS, TAB_ICONS } from './art';
 import { Beta, ErrorBox, Skeleton } from './ui';
 import { AuthScreen } from './screens/Auth';
+import { GoogleConfirmed } from './screens/Google';
 import { WeekScreen, WeekMacrosScreen } from './screens/Week';
 import { CalendarScreen } from './screens/Calendar';
 import { DayScreen } from './screens/Day';
@@ -178,15 +179,16 @@ function Routes({ r }: { r: string[] }) {
       if (c === 'scan') return <ScanScreen date={b} meal={d} />;
       if (c === 'product-edit') return <ProductEditScreen id={Number(d)} />;
       return <FoodScreen date={b} />;
+    case 'google': return <GoogleConfirmed result={b ?? ''} />;
     case 'profile':
       if (b === 'edit') return <ProfileEditScreen />;
       if (b === 'body') return <BodyScreen />;
       if (b === 'measure') return <MeasureScreen />;
       if (b === 'chart') return <MetricChartScreen metric={c} />;
-      if (b === 'delete') return <DeleteAccountScreen />;
+      if (b === 'delete') return <DeleteAccountScreen key={c} google={c} />;
       if (b === 'norms') return <NormsScreen />;
       if (b === 'recalc') return <RecalcScreen />;
-      if (b === 'password') return <PasswordScreen />;
+      if (b === 'password') return <PasswordScreen key={c} google={c} />;
       return <ProfileScreen />;
     default: return <WeekScreen offset={0} />;
   }

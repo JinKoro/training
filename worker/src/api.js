@@ -2,6 +2,7 @@ import { fail, json, readJson } from './http.js';
 import {
   createSession, deleteOtherSessions, deleteSession, hashPassword, requireUser, verifyPassword,
 } from './auth.js';
+import { confirmByGoogle, findFlow, googleCallback, spendFlow, startGoogle } from './google.js';
 import { EMAIL_RE, arr, day, isDay, macros, num, oneOf, str } from './validate.js';
 import { SUB_IDS, SUB_NAMES, guessSub } from './categories.js';
 
@@ -95,7 +96,7 @@ function normStatements(env, userId, date, norms) {
 
 async function me(env, user) {
   return {
-    user: { id: user.id, email: user.email, theme: user.theme, goal: user.goal, createdAt: user.created_at, role: user.role === 'admin' ? 'admin' : 'user' },
+    user: { id: user.id, email: user.email, theme: user.theme, goal: user.goal, createdAt: user.created_at, role: user.role === 'admin' ? 'admin' : 'user', hasPassword: !!user.password_hash },
     profile: await currentProfile(env, user.id),
     norms: await normsHistory(env, user.id),
   };
@@ -532,6 +533,31 @@ async function measurementsOf(env, userId) {
 
 const metricOf = (m) => (CIRCS.includes(m) || m in PROFILE_METRICS ? m : fail(400, 'invalid_option', 'metric'));
 
+// ---------- sign-in ----------
+
+/** The user for an e-mail and password, or 401; limits failed tries per e-mail and per address in LOGIN_WINDOW. */
+async function passwordLogin(env, request, email, password) {
+  const now = Date.now();
+  const keys = [['e:' + email, LOGIN_MAX_EMAIL], ['ip:' + (request.headers.get('CF-Connecting-IP') ?? 'local'), LOGIN_MAX_IP]];
+  const { results: tries } = await env.DB.prepare('SELECT key, count, window_start FROM login_attempts WHERE key IN (?, ?)')
+    .bind(keys[0][0], keys[1][0]).all();
+  for (const t of tries) {
+    const max = keys.find((k) => k[0] === t.key)[1];
+    if (now - t.window_start < LOGIN_WINDOW && t.count >= max) {
+      fail(429, 'too_many_attempts', undefined, { retryAfter: Math.ceil((t.window_start + LOGIN_WINDOW - now) / 1000) });
+    }
+  }
+  const user = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
+  if (!user || !(await verifyPassword(String(password ?? ''), user))) {
+    await env.DB.batch(keys.map(([k]) => env.DB.prepare(`INSERT INTO login_attempts (key, count, window_start) VALUES (?, 1, ?)
+      ON CONFLICT (key) DO UPDATE SET count = CASE WHEN ? - window_start >= ? THEN 1 ELSE count + 1 END,
+        window_start = CASE WHEN ? - window_start >= ? THEN ? ELSE window_start END`).bind(k, now, now, LOGIN_WINDOW, now, LOGIN_WINDOW, now)));
+    fail(401, 'bad_credentials');
+  }
+  await env.DB.prepare('DELETE FROM login_attempts WHERE key = ?').bind(keys[0][0]).run();
+  return user;
+}
+
 // ---------- router ----------
 
 export async function handleApi(request, env, path) {
@@ -568,25 +594,38 @@ export async function handleApi(request, env, path) {
     if (method === 'POST' && seg[1] === 'login') {
       const body = await readJson(request);
       const email = String(body.email ?? '').trim().toLowerCase().slice(0, 200);
-      // Rate limit: at most LOGIN_MAX_EMAIL failed tries per e-mail and LOGIN_MAX_IP per address in LOGIN_WINDOW.
-      const keys = [['e:' + email, LOGIN_MAX_EMAIL], ['ip:' + (request.headers.get('CF-Connecting-IP') ?? 'local'), LOGIN_MAX_IP]];
-      const { results: tries } = await env.DB.prepare('SELECT key, count, window_start FROM login_attempts WHERE key IN (?, ?)')
-        .bind(keys[0][0], keys[1][0]).all();
-      for (const t of tries) {
-        const max = keys.find((k) => k[0] === t.key)[1];
-        if (now - t.window_start < LOGIN_WINDOW && t.count >= max) {
-          return json(request, { error: 'too_many_attempts', retryAfter: Math.ceil((t.window_start + LOGIN_WINDOW - now) / 1000) }, 429);
-        }
-      }
-      const user = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
-      if (!user || !(await verifyPassword(String(body.password ?? ''), user))) {
-        await env.DB.batch(keys.map(([k]) => env.DB.prepare(`INSERT INTO login_attempts (key, count, window_start) VALUES (?, 1, ?)
-          ON CONFLICT (key) DO UPDATE SET count = CASE WHEN ? - window_start >= ? THEN 1 ELSE count + 1 END,
-            window_start = CASE WHEN ? - window_start >= ? THEN ? ELSE window_start END`).bind(k, now, now, LOGIN_WINDOW, now, LOGIN_WINDOW, now)));
-        fail(401, 'bad_credentials');
-      }
-      await env.DB.prepare('DELETE FROM login_attempts WHERE key = ?').bind(keys[0][0]).run();
+      const user = await passwordLogin(env, request, email, body.password);
       return ok({ token: await createSession(env, user.id) });
+    }
+    if (method === 'POST' && seg[1] === 'google' && seg[2] === 'start') {
+      const body = await readJson(request);
+      return ok(await startGoogle(env, request, { challenge: body.challenge, purpose: oneOf(body.purpose, 'purpose', ['login', 'confirm']) }));
+    }
+    if (method === 'GET' && seg[1] === 'google' && seg[2] === 'callback') return googleCallback(env, request);
+    if (method === 'POST' && seg[1] === 'google' && seg.length === 2) {
+      const body = await readJson(request);
+      const flow = await findFlow(env, body, 'login');
+      const linked = await env.DB.prepare('SELECT id FROM users WHERE google_sub = ?').bind(flow.sub).first();
+      if (linked) {
+        await spendFlow(env, flow);
+        return ok({ token: await createSession(env, linked.id), isNew: false });
+      }
+      const same = await env.DB.prepare('SELECT id, password_hash, google_sub FROM users WHERE email = ?').bind(flow.email).first();
+      if (same) {
+        // E-mails are not verified at sign-up, so the account may be somebody else's: link only after its password.
+        if (!same.password_hash || same.google_sub) fail(409, 'email_taken', 'email');
+        if (body.password === undefined) return ok({ needPassword: true, email: flow.email });
+        await passwordLogin(env, request, flow.email, body.password);
+        await spendFlow(env, flow);
+        await env.DB.prepare('UPDATE users SET google_sub = ? WHERE id = ?').bind(flow.sub, same.id).run();
+        return ok({ token: await createSession(env, same.id), isNew: false });
+      }
+      await spendFlow(env, flow);
+      const made = await env.DB.prepare(
+        "INSERT INTO users (email, password_hash, password_salt, google_sub, goal, created_at, theme) VALUES (?, '', '', ?, 'keep', ?, 'light') RETURNING id",
+      ).bind(flow.email, flow.sub, now).first();
+      await writeProfile(env, made.id, today, { name: flow.name });
+      return ok({ token: await createSession(env, made.id), isNew: true }, 201);
     }
     if (method === 'POST' && seg[1] === 'logout') {
       await deleteSession(env, request);
@@ -603,10 +642,11 @@ export async function handleApi(request, env, path) {
   if (seg[0] === 'me') {
     if (seg.length === 1 && method === 'GET') return ok(await me(env, user));
     if (seg.length === 1 && method === 'DELETE') {
-      // Delete the account for good (the password confirms it). Everything of the user goes with it (ON DELETE CASCADE);
+      // Delete the account for good (the password confirms it, or Google when there is none). Everything of the user goes with it (ON DELETE CASCADE);
       // products they added to the shared library stay, without the author (created_by → NULL).
       const body = await readJson(request);
-      if (!(await verifyPassword(String(body.password ?? ''), user))) fail(400, 'bad_password', 'password');
+      if (!user.password_hash) await confirmByGoogle(env, user, body);
+      else if (!(await verifyPassword(String(body.password ?? ''), user))) fail(400, 'bad_password', 'password');
       await env.DB.batch([
         env.DB.prepare('UPDATE products SET created_by = NULL WHERE created_by = ?').bind(uid),
         env.DB.prepare('DELETE FROM login_attempts WHERE key = ?').bind('e:' + user.email),
@@ -681,9 +721,10 @@ export async function handleApi(request, env, path) {
     }
     if (seg[1] === 'password' && method === 'POST') {
       const body = await readJson(request);
-      if (!(await verifyPassword(String(body.current ?? ''), user))) fail(400, 'bad_password', 'current');
+      if (user.password_hash && !(await verifyPassword(String(body.current ?? ''), user))) fail(400, 'bad_password', 'current');
       const next = typeof body.next === 'string' ? body.next : '';
       if (next.length < 8 || next.length > 128) fail(400, 'invalid_password', 'next');
+      if (!user.password_hash) await confirmByGoogle(env, user, body); // the first password of a Google account
       const { hash, salt } = await hashPassword(next);
       await env.DB.prepare('UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?').bind(hash, salt, uid).run();
       await deleteOtherSessions(env, request, uid);
