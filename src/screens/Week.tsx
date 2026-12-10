@@ -11,7 +11,7 @@ import type { Exercise, Macros, Workout } from '../lib/types';
 import { FoodArt, Icon } from '../art';
 import { errText, ErrorBox, MacroBar, NoNormCard, Screen, Skeleton, toast } from '../ui';
 
-import { FreeAdd, FreeCard } from './FreeWorkout';
+import { FreeAdd, FreeCard, FreeStart } from './FreeWorkout';
 
 const MACRO_COLORS = ['var(--chart)', 'var(--warn)', 'var(--good)'];
 const MACRO_NAMES = ['Белки', 'Жиры', 'Углеводы'];
@@ -346,7 +346,7 @@ export function WorkoutCard({ d, calendar, canTrain, from = 'calendar', move }: 
   );
 }
 
-/** Today's workout card (same as on the week screen), only when today has a session or a program session can be done. */
+/** Today on the sport screen: the program's card (if there is a session or one can be done), what was recorded outside it, and «Записать тренировку». */
 export function TodayWorkout() {
   const { programs } = useApp();
   const days = useMemo(() => weekDays(weekStart(today())), []);
@@ -357,8 +357,13 @@ export function TodayWorkout() {
   const pWeek = program ? programWeek(program, d.date) : null;
   const canTrain = !d.workout && !d.planned && !!program && pWeek !== null
     && program.weekdays.some((wd) => planRows(program, pWeek, wd).length > 0 && !slotDone(program, pWeek, wd, data.workouts));
-  if (!d.workout && !d.planned && !canTrain) return null;
-  return <WorkoutCard d={d} canTrain={canTrain} from="sport" />;
+  return (
+    <>
+      {d.workout || d.planned || canTrain ? <WorkoutCard d={d} canTrain={canTrain} from="sport" /> : null}
+      {d.free.map((w) => <FreeCard key={w.id} w={w} from="sport" />)}
+      <FreeStart />
+    </>
+  );
 }
 
 function DayPanel({ d, onToday, canTrain, move }: { d: DayInfo; onToday: () => void; canTrain?: boolean; move?: MoveCtl }) {

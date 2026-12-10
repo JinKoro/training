@@ -10,14 +10,14 @@ test.describe('A workout outside the program («Записать трениро�
     await page.getByRole('button', { name: 'Записать', exact: true }).click();
     await expect(toast(page)).toHaveText('Тренировка записана');
     await expect(page).toHaveURL(/#\/week/);
-    const card = page.getByRole('link', { name: /Тренировка.*без программы/ });
+    const card = page.getByRole('link', { name: /Тренировка.*60 мин/ });
     await expect(card).toBeVisible();
     await expect(page.getByText('День отдыха')).toHaveCount(0);
 
     await card.click();
     await expect(page.getByRole('heading', { name: 'Тренировка' })).toBeVisible();
     await expect(page.getByText(/%/)).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Добавить подробности' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '+ Упражнения' })).toBeVisible();
     await page.getByRole('button', { name: 'Ещё' }).or(page.getByRole('button', { name: /действия|меню/i })).first().click();
     await page.getByRole('button', { name: 'Удалить тренировку' }).click();
     await page.getByRole('button', { name: 'Да, удалить' }).click();
@@ -30,13 +30,26 @@ test.describe('A workout outside the program («Записать трениро�
     const t = today();
     await createProgram(user.token, { name: 'Прога', weeks: 2, startDate: weekStart(t), days: { [weekdayIdx(t)]: [{ name: 'Приседания со штангой', sets: 2, reps: '5', kg: '60' }] } });
     await open(page, 'log');
-    await page.getByRole('link', { name: 'Записать тренировку' }).click();
+    await expect(page.getByRole('link', { name: 'Записать тренировку' })).toHaveCount(0);
+    await open(page, 'sport');
+    await page.getByRole('link', { name: /Записать тренировку/ }).click();
     await expect(page.getByRole('button', { name: 'Следующий день' })).toBeDisabled(); // not in the future
     await page.getByRole('button', { name: 'Бег' }).click();
-    await page.getByLabel('Длительность, мин').fill('40');
+    const min = page.getByLabel('Длительность, мин');
+    await expect(min).toHaveValue('60');
+    // the ruler: dragged 20 minutes on; a typed number stays exact
+    await page.locator('.ruler > div').evaluate((el) => { el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); el.scrollLeft += 4 * 14; });
+    await expect(min).toHaveValue('80');
+    await min.fill('37');
+    await page.waitForTimeout(400);
+    await expect(min).toHaveValue('37');
+    await page.getByRole('button', { name: 'Больше на 5 минут' }).click();
+    await expect(min).toHaveValue('40');
     await page.getByLabel('Заметка').fill('с Пашей в парке');
     await page.getByRole('button', { name: 'Записать', exact: true }).click();
-    await expect(page).toHaveURL(/#\/log$/);
+    await expect(page).toHaveURL(/#\/sport$/);
+    await expect(page.getByRole('link', { name: /Бег.*40 мин/ })).toBeVisible();
+    await open(page, 'log');
     await expect(page.getByRole('link', { name: /Бег.*40 мин/ })).toBeVisible();
 
     await open(page, 'week');
@@ -76,6 +89,6 @@ test.describe('A workout outside the program («Записать трениро�
     await page.getByRole('link', { name: 'Записать тренировку', exact: true }).click();
     await page.getByRole('button', { name: 'Йога' }).click();
     await page.getByRole('button', { name: 'Записать', exact: true }).click();
-    await expect(page.getByRole('link', { name: /Йога.*без программы/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Йога.*60 мин/ })).toBeVisible();
   });
 });

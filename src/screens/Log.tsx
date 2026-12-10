@@ -16,10 +16,9 @@ let shownWeeks = 4;
 
 export function LogScreen({ tab = 'list' }: { tab?: 'list' | 'progress' }) {
   const { wide } = useApp();
-  const add = <a className="btn small sec" href={`#/free/new/${today()}/log`} aria-label="Записать тренировку">+ Записать</a>;
   return (
-    <Screen title="Журнал" actions={add}>
-      {!wide ? <div className="between"><h1 className="h1 a-h">Журнал</h1>{add}</div> : null}
+    <Screen title="Журнал">
+      {!wide ? <h1 className="h1 a-h">Журнал</h1> : null}
       <div className="col" style={{ gap: 14, maxWidth: wide ? 760 : undefined }}>
         {/* the two parts are one screen: switching doesn't add a step to «Назад» */}
         <div className="seg" role="tablist" aria-label="Журнал">

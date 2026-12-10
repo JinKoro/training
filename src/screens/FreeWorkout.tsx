@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../app-context';
 import { api } from '../lib/api';
 import { addDays, dayMonth, diffDays, isDayStr, plural, today, WD_CAP, weekStart } from '../lib/dates';
@@ -6,7 +6,7 @@ import { invalidate, seed } from '../lib/query';
 import { backTo, getScroll, restoreScroll } from '../lib/router';
 import type { Workout } from '../lib/types';
 import { Icon } from '../art';
-import { Screen, Spinner, errText, toast } from '../ui';
+import { AmountInput, Screen, Spinner, errText, toast } from '../ui';
 import { ExercisePicker } from './ExercisePicker';
 import { draftBad, draftOf, draftOut, DraftList, toDraft, type DraftEx } from './WorkoutEdit';
 
@@ -41,6 +41,44 @@ export function FreeNewScreen({ date, back }: { date?: string; back?: string }) 
   return <FreeForm date={isDayStr(date) && date <= today() ? date : today()} onDone={() => backTo(`#/${back || 'log'}`)} />;
 }
 
+const DEFAULT_MIN = 60, STEP = 5, MAX_MIN = 240, MAX_TYPED = 1440, TICK = 14;
+
+/**
+ * Length in minutes: a big number (tap to type any) over a ruler dragged sideways, 5 minutes a step. 0 = not recorded.
+ * Only a drag by the user changes the value: the ruler following a typed number must not round it.
+ */
+function Duration({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  useEffect(() => {
+    if (!dragging.current && ref.current) ref.current.scrollLeft = (Math.min(value, MAX_MIN) / STEP) * TICK;
+  }, [value]);
+  const set = (v: number) => { dragging.current = false; onChange(Math.max(0, Math.min(MAX_MIN, v))); };
+  const grab = () => { dragging.current = true; };
+  return (
+    <div className="card col" style={{ gap: 12, padding: '14px 0 8px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0 16px' }}>
+        <b>Длительность</b>{value ? null : <span className="muted">не указана</span>}
+      </div>
+      <div className="row" style={{ justifyContent: 'space-between', padding: '0 16px' }}>
+        <button className="btn sec" aria-label="Меньше на 5 минут" style={{ width: 48, height: 48, borderRadius: 16, padding: 0, fontSize: 22 }} onClick={() => set((Math.ceil(value / STEP) - 1) * STEP)}>−</button>
+        <AmountInput label="Длительность, мин" value={String(value)} onChange={(v) => { dragging.current = false; onChange(Number(v) || 0); }} unit="мин" size={46} />
+        <button className="btn sec" aria-label="Больше на 5 минут" style={{ width: 48, height: 48, borderRadius: 16, padding: 0, fontSize: 22 }} onClick={() => set((Math.floor(value / STEP) + 1) * STEP)}>+</button>
+      </div>
+      <div className="ruler" aria-hidden="true">
+        <div ref={ref} onTouchStart={grab} onPointerDown={grab} onWheel={grab}
+          onScroll={(e) => {
+            if (!dragging.current) return;
+            const v = Math.max(0, Math.min(MAX_MIN, Math.round(e.currentTarget.scrollLeft / TICK) * STEP));
+            if (v !== value) onChange(v);
+          }}>
+          {Array.from({ length: MAX_MIN / STEP + 1 }, (_, i) => <i key={i} data-n={i % 6 ? undefined : i * STEP} />)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** The form, for a new one or (`w`) to edit a recorded one. */
 export function FreeForm({ w, date, onDone }: { w?: Workout; date: string; onDone: () => void }) {
   const { wide } = useApp();
@@ -48,7 +86,7 @@ export function FreeForm({ w, date, onDone }: { w?: Workout; date: string; onDon
   const [kind, setKind] = useState<string | null>(!w || w.title === PLAIN ? null : known ? w.title : OTHER);
   const [own, setOwn] = useState(known ? '' : w!.title);
   const [day, setDay] = useState(date);
-  const [dur, setDur] = useState(w?.durationMin ? String(w.durationMin) : '');
+  const [dur, setDur] = useState(w ? w.durationMin ?? 0 : DEFAULT_MIN);
   const [note, setNote] = useState(w?.note ?? '');
   const [ex, setEx] = useState<DraftEx[]>(() => (w ? toDraft(w) : []));
   const [pick, setPickState] = useState(false);
@@ -68,7 +106,7 @@ export function FreeForm({ w, date, onDone }: { w?: Workout; date: string; onDon
     setBusy(true);
     // a set left blank is not a missed one: there was no plan
     const exercises = draftOut(ex.map((e) => ({ ...e, sets: e.sets.filter((s) => s.r !== '') })), true);
-    const body = { free: true, title, date: day, durationMin: Number(dur) || null, note: note.trim() || null, exercises };
+    const body = { free: true, title, date: day, durationMin: Math.min(dur, MAX_TYPED) || null, note: note.trim() || null, exercises };
     try {
       if (w) await api('PUT', `/workouts/${w.id}`, body);
       else {
@@ -118,13 +156,8 @@ export function FreeForm({ w, date, onDone }: { w?: Workout; date: string; onDon
         </div>
         {kind === OTHER ? <input className="input a-in" aria-label="Название" autoFocus={!w} maxLength={120} placeholder="Название" value={own} onChange={(e) => setOwn(e.target.value)} /> : null}
 
+        <Duration value={dur} onChange={setDur} />
         <div className="list">
-          <label>
-            <b className="grow">Длительность</b>
-            <input aria-label="Длительность, мин" inputMode="numeric" placeholder="—" value={dur} onChange={(e) => setDur(e.target.value.replace(/\D/g, '').slice(0, 3))}
-              style={{ ...bare, width: 56, height: 44, textAlign: 'right', fontWeight: 800 }} />
-            <span className="muted">мин</span>
-          </label>
           <label>
             <input className="grow" aria-label="Заметка" maxLength={1000} placeholder="Заметка" value={note} onChange={(e) => setNote(e.target.value)} style={{ ...bare, height: 44 }} />
           </label>
@@ -148,6 +181,17 @@ export function FreeCard({ w, from }: { w: Workout; from: string }) {
         <b className="ell" style={{ display: 'block' }}>{w.title}</b>
         <div className="sub ell" style={{ fontSize: 14 }}>✓ {freeSub(w)}</div>
       </div>
+      <span style={{ color: 'var(--acc)', fontWeight: 800 }}>›</span>
+    </a>
+  );
+}
+
+/** «Записать тренировку» for today on the sport screen: a row like its other cards. */
+export function FreeStart() {
+  return (
+    <a href={`#/free/new/${today()}/sport`} className="card row a-in">
+      <span style={{ color: 'var(--acc)', display: 'flex' }}><Icon d="M12 5v14M5 12h14" size={22} /></span>
+      <div className="grow"><b>Записать тренировку</b><div className="sub" style={{ fontSize: 14 }}>бег, зал с другом — вне программы</div></div>
       <span style={{ color: 'var(--acc)', fontWeight: 800 }}>›</span>
     </a>
   );

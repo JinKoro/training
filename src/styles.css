@@ -105,7 +105,7 @@ html:has(.shell-m) body, html:has(.shell-m) #root { min-height: 0; height: 0; }
 .btn.big { height: 60px; border-radius: 22px; font-family: var(--display); font-size: 17px; }
 .btn.blue { background: var(--hero); color: var(--onHero); }
 .btn.sec { background: var(--btn); color: var(--ink); }
-.btn.ghost { background: transparent; color: var(--acc); border: 1px dashed var(--track); }
+.btn.ghost { background: var(--card); color: var(--acc); border: 1.5px solid color-mix(in srgb, var(--acc) 45%, transparent); }
 .btn.outline { background: transparent; color: var(--ink); border: 1px solid var(--track); }
 .btn.danger { background: transparent; color: var(--warnT); border: 2px solid var(--warn); }
 .btn.small { height: 44px; border-radius: 14px; font-size: 15px; padding: 0 14px; }
@@ -122,6 +122,17 @@ html:has(.shell-m) body, html:has(.shell-m) #root { min-height: 0; height: 0; }
 .chip[aria-pressed="true"] { background: var(--acc); color: var(--onAcc); border-color: var(--acc); }
 .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .chips::-webkit-scrollbar { display: none; }
+/* Minutes ruler: dragged sideways under a fixed mark, one step = 5 minutes. */
+.ruler { position: relative; }
+.ruler::after { content: ''; position: absolute; left: 50%; top: 0; width: 4px; height: 38px; margin-left: -2px; border-radius: 2px; background: var(--acc); pointer-events: none; }
+.ruler > div { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 0 calc(50% - 7px); touch-action: pan-x pan-y; border-radius: 12px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); }
+.ruler > div::-webkit-scrollbar { display: none; }
+.ruler > div:focus-visible { outline: 2px solid var(--acc); }
+.ruler > div > i { flex: none; width: 14px; height: 60px; scroll-snap-align: center; position: relative; font-style: normal; }
+.ruler > div > i::before { content: ''; position: absolute; left: 6px; top: 8px; width: 2px; height: 14px; border-radius: 1px; background: var(--muted); opacity: .45; }
+.ruler > div > i[data-n]::before { height: 24px; opacity: 1; }
+.ruler > div > i[data-n]::after { content: attr(data-n); position: absolute; left: 50%; top: 40px; transform: translateX(-50%); font-size: 13px; font-weight: 800; color: var(--muted); }
 .seg { display: flex; padding: 4px; border-radius: 18px; background: var(--card); gap: 4px; border: 1px solid var(--cardBorder); box-shadow: var(--shadow); }
 .seg > button { flex: 1; height: 44px; border-radius: 14px; font-weight: 800; }
 .seg > button[aria-pressed="true"] { background: var(--acc); color: var(--onAcc); }
