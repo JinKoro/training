@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '../app-context';
 import { activeProgram, dayTitle, durationMin, fmt, planMinutes, kcal, MEAL_RU, MEALS, weekRange, workoutStats, type DayInfo, programWeek, planRows, slotDone, moveSession, dayState } from '../lib/calc';
 import { addDays, dayMonth, diffDays, plural, today, WD_CAP, WD_SHORT, weekDays, weekStart } from '../lib/dates';
@@ -346,13 +346,13 @@ export function WorkoutCard({ d, calendar, canTrain, from = 'calendar', move }: 
   );
 }
 
-/** Today on the sport screen: the program's card (if there is a session or one can be done), what was recorded outside it, and «Записать тренировку». */
-export function TodayWorkout() {
+/** Today on the sport screen: the program's session (if there is one or one can be done), the current program's card (children), what was recorded outside it, and «Записать тренировку». */
+export function TodayWorkout({ children }: { children?: ReactNode }) {
   const { programs } = useApp();
   const days = useMemo(() => weekDays(weekStart(today())), []);
   const data = useDays(days);
   const d = data.days?.find((x) => x.isToday);
-  if (!d) return null;
+  if (!d) return <>{children}</>;
   const program = activeProgram(programs);
   const pWeek = program ? programWeek(program, d.date) : null;
   const canTrain = !d.workout && !d.planned && !!program && pWeek !== null
@@ -360,6 +360,7 @@ export function TodayWorkout() {
   return (
     <>
       {d.workout || d.planned || canTrain ? <WorkoutCard d={d} canTrain={canTrain} from="sport" /> : null}
+      {children}
       {d.free.map((w) => <FreeCard key={w.id} w={w} from="sport" />)}
       <FreeStart />
     </>

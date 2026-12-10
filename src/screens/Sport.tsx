@@ -93,10 +93,10 @@ export function SportScreen() {
       {!wide ? <h1 className="h1 a-h">Спорт</h1> : null}
       {wide ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 20, alignItems: 'start' }}>
-          <div className="col" style={{ gap: 14 }}><TodayWorkout />{currentCard}{programsBlock}{readyBlock}</div>
+          <div className="col" style={{ gap: 14 }}><TodayWorkout>{currentCard}</TodayWorkout>{programsBlock}{readyBlock}</div>
           <div className="col" style={{ gap: 14 }}>{exercisesBlock}</div>
         </div>
-      ) : <><TodayWorkout />{currentCard}{exercisesBlock}{programsBlock}{readyBlock}</>}
+      ) : <><TodayWorkout>{currentCard}</TodayWorkout>{exercisesBlock}{programsBlock}{readyBlock}</>}
     </Screen>
   );
 }

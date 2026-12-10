@@ -1,4 +1,4 @@
-import { test, expect, open, toast, today, addDays, weekStart, weekdayIdx, call, createProgram, expectNoLayoutProblems } from './fixtures';
+import { test, expect, open, toast, sheet, dayMonth, today, addDays, weekStart, weekdayIdx, call, createProgram, expectNoLayoutProblems } from './fixtures';
 
 test.describe('A workout outside the program («Записать тренировку»)', () => {
   test('a plain rest day: two taps record it, nothing filled in; its summary has no percents and deletes it', async ({ authed: page, user }) => {
@@ -87,6 +87,19 @@ test.describe('A workout outside the program («Записать трениро�
     await open(page, 'calendar');
     await page.getByRole('button', { name: String(Number(d.slice(8))), exact: true }).click();
     await page.getByRole('link', { name: 'Записать тренировку', exact: true }).click();
+    // the date opens a month: another day and back to the picked one
+    const date = page.getByRole('button', { name: /Выбрать в календаре/ });
+    await date.click();
+    await expectNoLayoutProblems(page, 'free/new day sheet');
+    await sheet(page).getByRole('button', { name: 'Предыдущий месяц' }).click();
+    await sheet(page).getByRole('button', { name: /^5 / }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(date).toContainText(/, 5 /);
+    await date.click();
+    await sheet(page).getByRole('button', { name: 'Следующий месяц' }).click();
+    if (d === t) await expect(sheet(page).getByRole('button', { name: 'Следующий месяц' })).toBeDisabled();
+    await sheet(page).getByRole('button', { name: dayMonth(d), exact: true }).click();
+    await expect(date).toContainText(dayMonth(d));
     await page.getByRole('button', { name: 'Йога' }).click();
     await page.getByRole('button', { name: 'Записать', exact: true }).click();
     await expect(page.getByRole('link', { name: /Йога.*60 мин/ })).toBeVisible();

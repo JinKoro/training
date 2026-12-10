@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../app-context';
 import { api } from '../lib/api';
-import { addDays, dayMonth, diffDays, isDayStr, plural, today, WD_CAP, weekStart } from '../lib/dates';
-import { invalidate, seed } from '../lib/query';
+import { addDays, dayMonth, diffDays, fromDay, isDayStr, MONTH_NOM, plural, toDay, today, WD_CAP, WD_SHORT, weekStart } from '../lib/dates';
+import { invalidate, seed, useQuery } from '../lib/query';
 import { backTo, getScroll, restoreScroll } from '../lib/router';
 import type { Workout } from '../lib/types';
 import { Icon } from '../art';
-import { AmountInput, Screen, Spinner, errText, toast } from '../ui';
+import { AmountInput, Screen, Sheet, Spinner, errText, toast } from '../ui';
 import { ExercisePicker } from './ExercisePicker';
 import { draftBad, draftOf, draftOut, DraftList, toDraft, type DraftEx } from './WorkoutEdit';
 
@@ -79,6 +79,45 @@ function Duration({ value, onChange }: { value: number; onChange: (v: number) =>
   );
 }
 
+/** A month to pick any day up to today from: dots mark the days that already have a workout. */
+function DaySheet({ day, onPick, onClose }: { day: string; onPick: (d: string) => void; onClose: () => void }) {
+  const t = today();
+  const [first, setFirst] = useState(`${day.slice(0, 7)}-01`);
+  const a = fromDay(first);
+  const days = Array.from({ length: new Date(a.getFullYear(), a.getMonth() + 1, 0).getDate() }, (_, i) => addDays(first, i));
+  const { data } = useQuery<{ workouts: Workout[] }>(`/workouts?from=${first}&to=${days[days.length - 1]}`);
+  const done = new Set(data?.workouts.map((w) => w.date));
+  const shift = (n: number) => setFirst(toDay(new Date(a.getFullYear(), a.getMonth() + n, 1)));
+  const last = days[days.length - 1] >= t;
+  return (
+    <Sheet open onClose={onClose} label="Выбрать день">
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn sec" style={{ width: 44, height: 44, borderRadius: 14, padding: 0, fontSize: 20 }} aria-label="Предыдущий месяц" onClick={() => shift(-1)}>‹</button>
+        <b className="display grow" style={{ textAlign: 'center', fontSize: 20 }}>{MONTH_NOM[a.getMonth()]} {a.getFullYear()}</b>
+        <button className="btn sec" style={{ width: 44, height: 44, borderRadius: 14, padding: 0, fontSize: 20, opacity: last ? 0.35 : 1 }} aria-label="Следующий месяц" disabled={last} onClick={() => shift(1)}>›</button>
+      </div>
+      {/* always six weeks tall, so the arrows stay in place from month to month */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gridTemplateRows: 'auto repeat(6, 46px)', gap: 4 }}>
+        {WD_SHORT.map((w) => <span key={w} className="muted" style={{ textAlign: 'center', fontSize: 13, fontWeight: 800 }}>{w}</span>)}
+        {days.map((x, i) => {
+          const on = x === day;
+          return (
+            <button key={x} aria-label={dayMonth(x)} aria-pressed={on} disabled={x > t} onClick={() => onPick(x)} style={{
+              gridColumnStart: i ? undefined : diffDays(first, weekStart(first)) + 1, borderRadius: 12, boxSizing: 'border-box',
+              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3,
+              background: on ? 'var(--hero)' : 'var(--sub)', color: on ? 'var(--onHero)' : 'var(--ink)',
+              border: `2px solid ${x === t ? 'var(--acc)' : 'transparent'}`, opacity: x > t ? 0.35 : 1,
+            }}>
+              <b style={{ fontSize: 15, lineHeight: 1 }}>{i + 1}</b>
+              <i style={{ width: 6, height: 6, borderRadius: 3, background: done.has(x) ? (on ? 'var(--onHero)' : 'var(--acc)') : 'transparent' }} />
+            </button>
+          );
+        })}
+      </div>
+    </Sheet>
+  );
+}
+
 /** The form, for a new one or (`w`) to edit a recorded one. */
 export function FreeForm({ w, date, onDone }: { w?: Workout; date: string; onDone: () => void }) {
   const { wide } = useApp();
@@ -89,6 +128,7 @@ export function FreeForm({ w, date, onDone }: { w?: Workout; date: string; onDon
   const [dur, setDur] = useState(w ? w.durationMin ?? 0 : DEFAULT_MIN);
   const [note, setNote] = useState(w?.note ?? '');
   const [ex, setEx] = useState<DraftEx[]>(() => (w ? toDraft(w) : []));
+  const [cal, setCal] = useState(false);
   const [pick, setPickState] = useState(false);
   const [busy, setBusy] = useState(false);
   const formScroll = useRef(0);
@@ -136,7 +176,9 @@ export function FreeForm({ w, date, onDone }: { w?: Workout; date: string; onDon
 
         <div className="row" style={{ gap: 8 }} role="group" aria-label="День">
           <button className="icon-btn" aria-label="Предыдущий день" onClick={() => setDay(addDays(day, -1))}>‹</button>
-          <b className="grow" style={{ textAlign: 'center', fontSize: 17 }}>{dayText(day)}</b>
+          <button className="grow icon-btn" aria-label={`День: ${dayText(day)}. Выбрать в календаре`} onClick={() => setCal(true)} style={{ gap: 8, fontSize: 17 }}>
+            <span style={{ color: 'var(--acc)', display: 'flex' }}><Icon d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" size={20} /></span>{dayText(day)}
+          </button>
           <button className="icon-btn" aria-label="Следующий день" disabled={day >= t} style={{ opacity: day >= t ? 0.35 : 1 }} onClick={() => setDay(addDays(day, 1))}>›</button>
         </div>
 
@@ -168,6 +210,7 @@ export function FreeForm({ w, date, onDone }: { w?: Workout; date: string; onDon
         {wide ? cta : null}
       </div>
       {!wide ? <div className="fixed-bottom">{cta}</div> : null}
+      {cal ? <DaySheet day={day} onClose={() => setCal(false)} onPick={(d) => { setDay(d); setCal(false); }} /> : null}
     </Screen>
   );
 }
