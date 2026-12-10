@@ -514,7 +514,7 @@ export function fixLabelNumbers({ kcal, protein, fat, carbs }) {
 
 // ---------- body measurements ----------
 
-const CIRCS = ['neck', 'chest', 'shoulders', 'waist', 'belly', 'hips', 'thigh', 'calf', 'arm'];
+const CIRCS = ['neck', 'chest', 'shoulders', 'waist', 'belly', 'hips', 'armL', 'armR', 'thighL', 'thighR', 'calfL', 'calfR'];
 // weight and body fat are kept in the profile history (the profile shows the latest one)
 const PROFILE_METRICS = { weight: ['weight_kg', { min: 30, max: 300 }], bodyFat: ['body_fat', { min: 3, max: 60 }] };
 

@@ -53,13 +53,23 @@ describe('measurements: /me/measurements', () => {
     expect((await c.put(`/me/measurements/${T}`, {})).body.field).toBe('values');
     expect((await c.del(`/me/measurements/${T}/knee`)).status).toBe(400);
     // a bad value saves nothing of the request
-    await c.put(`/me/measurements/${T}`, { values: { chest: 100, arm: 500 } });
+    await c.put(`/me/measurements/${T}`, { values: { chest: 100, armL: 500 } });
     expect((await c.get('/me/measurements')).body.entries.some((e: any) => e.metric === 'chest')).toBe(false);
 
     await c.put(`/me/measurements/${T}`, { values: { chest: 100 } });
     const other = await newUser();
     expect((await other.get('/me/measurements')).body.entries.some((e: any) => e.metric === 'chest')).toBe(false);
     expect((await call('GET', '/me/measurements')).status).toBe(401);
+  });
+
+  it('arms, thighs and calves are kept for each side', async () => {
+    const c = await newUser();
+    const values = { armL: 37.5, armR: 38, thighL: 60, thighR: 59.5, calfL: 39, calfR: 39 };
+    const r = await c.put(`/me/measurements/${T}`, { values });
+    expect(r.status).toBe(200);
+    expect(Object.fromEntries(r.body.entries.filter((e: any) => e.metric in values).map((e: any) => [e.metric, e.value]))).toEqual(values);
+    expect((await c.del(`/me/measurements/${T}/armL`)).body.entries.filter((e: any) => /^arm/.test(e.metric))).toEqual([{ date: T, metric: 'armR', value: 38 }]);
+    expect((await c.put(`/me/measurements/${T}`, { values: { arm: 38 } })).body.field).toBe('metric');
   });
 
   it('deleting the account removes the measurements', async () => {

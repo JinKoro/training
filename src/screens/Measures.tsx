@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react';
 import { useApp } from '../app-context';
 import { api } from '../lib/api';
 import { dayMonth, fromDay, isDayStr, MONTH_GEN, MONTH_NOM, WD_SHORT, today, addDays, toDay, type Day } from '../lib/dates';
-import { CIRCS, METRICS, PERIODS, change, f1, inPeriod, latest, metricOf, seriesOf, type MEntry, type Metric, type MetricKey } from '../lib/measures';
+import { CIRCS, LIMBS, METRICS, PERIODS, change, f1, inPeriod, latest, metricOf, seriesOf, sideDiff, type MEntry, type Metric, type MetricKey } from '../lib/measures';
 import { invalidate, useQuery } from '../lib/query';
-import { go, onBackClick } from '../lib/router';
+import { go, onBackClick, replace } from '../lib/router';
 import type { Sex } from '../lib/types';
 import { numIn, vFat, vWeight } from '../lib/validate';
 import { ErrorBox, Field, Screen, Sheet, Skeleton, errText, menuRow, toast } from '../ui';
@@ -38,6 +38,32 @@ export function MeasuresCard() {
         <div className="col">
           {METRICS.map((m) => {
             const l = last[m.key];
+            if (m.limb?.side === 'R') return null; // shown in the row of the left one
+            if (m.limb) {
+              const sides = [m, metricOf(m.limb.other)!];
+              return (
+                <a key={m.key} href={`#/profile/chart/${m.key}`} aria-label={m.limb.name}
+                  style={{ minHeight: 56, padding: '8px 0', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 10, color: 'var(--ink)', borderTop: '1px solid var(--line)' }}>
+                  <span className="col" style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <span style={{ fontWeight: 700 }}>{m.limb.name}</span>
+                    <span className="muted" style={{ fontSize: 12 }}>{m.hint[sex]}</span>
+                  </span>
+                  <span className="col" style={{ gap: 4 }}>
+                    {sides.map((x) => {
+                      const v = last[x.key];
+                      return (
+                        <span key={x.key} style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', gap: 10 }}>
+                          <span className="muted" style={{ fontSize: 13, fontWeight: 700 }}>{x.limb!.side === 'L' ? 'лев.' : 'прав.'}</span>
+                          <b className="display" style={{ fontSize: 17, whiteSpace: 'nowrap', minWidth: 72, textAlign: 'right' }}>{v ? `${f1(v.value)} ${x.unit}` : '—'}</b>
+                          <span style={{ minWidth: 52, textAlign: 'right', fontSize: 13, fontWeight: 800, whiteSpace: 'nowrap', color: deltaColor(x, sex, v?.delta ?? null) }}>{change(v?.delta ?? null) ?? ''}</span>
+                        </span>
+                      );
+                    })}
+                  </span>
+                  <span className="muted">›</span>
+                </a>
+              );
+            }
             return (
               <a key={m.key} href={`#/profile/chart/${m.key}`} aria-label={m.name}
                 style={{ minHeight: 56, padding: '8px 0', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 10, color: 'var(--ink)', borderTop: '1px solid var(--line)' }}>
@@ -143,6 +169,10 @@ export function MeasureScreen() {
       <section className="card col a-in" style={{ gap: 12, padding: '14px 16px 16px' }}>
         <span className="label">Обхваты, см</span>
         <div style={{ display: 'grid', gridTemplateColumns: wide ? '1fr 1fr 1fr' : '1fr 1fr', gap: '12px 10px', alignItems: 'start' }}>{CIRCS.map(input)}</div>
+      </section>
+      <section className="card col a-in" style={{ gap: 12, padding: '14px 16px 16px' }}>
+        <span className="label">Руки и ноги, см</span>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 10px', alignItems: 'start' }}>{LIMBS.map(input)}</div>
         <span className="muted" style={{ fontSize: 13, lineHeight: 1.4 }}>Заполните только то, что померили. Мерьте утром, до еды, сантиметр прилегает плотно, но не стягивает. В полях — прошлые значения.</span>
       </section>
     </div>
@@ -175,16 +205,18 @@ export function MeasureScreen() {
 const MON_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const shortDate = (d: Day) => `${fromDay(d).getDate()} ${MONTH_GEN[fromDay(d).getMonth()].slice(0, 3)}`;
 
-/** The line of one metric: grid, area, line, dots; labels are HTML over the SVG so they keep their size. */
-function Chart({ pts, wide, name }: { pts: MEntry[]; wide: boolean; name: string }) {
+/** The line of one metric (`other`: the limb's other side, a dashed line): grid, area, line, dots; labels are HTML over the SVG so they keep their size. */
+function Chart({ pts, other = [], wide, name }: { pts: MEntry[]; other?: MEntry[]; wide: boolean; name: string }) {
   const W = wide ? 720 : 340, H = 220, L = 44, R = W - 10, T = 14, B = 196;
-  const vs = pts.map((p) => p.value);
+  const vs = [...pts, ...other].map((p) => p.value);
+  const days = [...pts, ...other].map((p) => fromDay(p.date).getTime());
   const lo = Math.floor(Math.min(...vs)) - 1, hi = Math.ceil(Math.max(...vs)) + 1;
-  const t0 = fromDay(pts[0].date).getTime(), t1 = fromDay(pts[pts.length - 1].date).getTime();
+  const t0 = Math.min(...days), t1 = Math.max(...days);
   const X = (d: Day) => (t1 === t0 ? (L + R) / 2 : L + (R - L) * ((fromDay(d).getTime() - t0) / (t1 - t0)));
   const Y = (v: number) => B - (B - T) * ((v - lo) / (hi - lo));
   const P = pts.map((p) => [X(p.date), Y(p.value)] as const);
   const line = P.map((q, i) => `${i ? 'L' : 'M'}${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join(' ');
+  const line2 = other.map((p, i) => `${i ? 'L' : 'M'}${X(p.date).toFixed(1)} ${Y(p.value).toFixed(1)}`).join(' ');
   const area = `${line} L${P[P.length - 1][0].toFixed(1)} ${B} L${P[0][0].toFixed(1)} ${B} Z`;
   const step = Math.max(1, Math.round((hi - lo) / 3));
   const gv: number[] = [];
@@ -199,6 +231,7 @@ function Chart({ pts, wide, name }: { pts: MEntry[]; wide: boolean; name: string
         <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }} aria-hidden="true">
           <path d={gv.map((v) => `M${L} ${Y(v).toFixed(1)} H${R}`).join(' ')} stroke="var(--line)" strokeWidth={1} fill="none" />
           {P.length > 1 ? <path d={area} fill="var(--acc)" opacity={0.1} /> : null}
+          {other.length > 1 ? <path d={line2} fill="none" stroke="var(--muted)" strokeWidth={2} strokeDasharray="5 5" strokeLinejoin="round" /> : null}
           {P.length > 1 ? <path d={line} fill="none" stroke="var(--acc)" strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" /> : null}
           {P.slice(0, -1).map((q, i) => <circle key={i} cx={q[0]} cy={q[1]} r={4} fill="var(--card)" stroke="var(--acc)" strokeWidth={2.5} />)}
           <circle cx={P[P.length - 1][0]} cy={P[P.length - 1][1]} r={6} fill="var(--acc)" />
@@ -223,6 +256,15 @@ export function MetricChartScreen({ metric }: { metric: string }) {
   if (!m) { go('profile', 'body'); return null; }
   const all = seriesOf(q.data?.entries ?? [], m.key);
   const pts = inPeriod(all, PERIODS[per].days, today());
+  const pair = m.limb ? (m.limb.side === 'L' ? [m, metricOf(m.limb.other)!] : [metricOf(m.limb.other)!, m]) : null;
+  const other = m.limb ? inPeriod(seriesOf(q.data?.entries ?? [], m.limb.other), PERIODS[per].days, today()) : [];
+  const diff = sideDiff(q.data?.entries ?? [], m);
+  const word = (x: Metric) => x.name.split(' ')[0]; // «Левая» / «Правое»
+  const sides = pair ? (
+    <div className="seg" role="group" aria-label="Сторона" style={{ maxWidth: wide ? 760 : 'none' }}>
+      {pair.map((x) => <button key={x.key} type="button" aria-pressed={x === m} onClick={() => replace('profile', 'chart', x.key)} style={{ height: 40, fontSize: 14 }}>{word(x)}</button>)}
+    </div>
+  ) : null;
   const d = pts.length > 1 ? pts[pts.length - 1].value - pts[0].value : null;
   const run = async (f: () => Promise<unknown>, done: string) => {
     if (busy) return;
@@ -248,7 +290,8 @@ export function MetricChartScreen({ metric }: { metric: string }) {
         </span>
       </div>
       <div className="seg">{PERIODS.map((p, i) => <button key={p.n} type="button" aria-pressed={per === i} onClick={() => setPer(i)} style={{ height: 40, fontSize: 14 }}>{p.n}</button>)}</div>
-      {pts.length ? <Chart pts={pts} wide={wide} name={m.name} /> : <section className="card muted">За этот период записей нет</section>}
+      {pts.length ? <Chart pts={pts} other={other} wide={wide} name={m.name} /> : <section className="card muted">За этот период записей нет</section>}
+      {diff ? <section className="card a-in col" style={{ gap: 4, padding: '14px 16px' }}><b>{diff}</b>{other.length > 1 ? <span className="muted" style={{ fontSize: 13 }}>Пунктир на графике — {word(metricOf(m.limb!.other)!).toLowerCase()}</span> : null}</section> : null}
       <section className="card a-in" style={{ padding: '6px 16px' }}>
         {rows.map((e, i) => {
           const prev = rows[i + 1];
@@ -290,14 +333,14 @@ export function MetricChartScreen({ metric }: { metric: string }) {
       <div className="page">
         <a className="link" href="#/profile/body" style={{ fontWeight: 800 }}>‹ Данные и замеры</a>
         <h1 className="h1">{m.name}</h1>
-        {content}{sheet}
+        {sides}{content}{sheet}
       </div>
     );
   }
   return (
     <Screen className="modal">
       <div className="navbar"><a className="link" href="#/profile/body">‹ Замеры</a><b>{m.name}</b><span style={{ width: 76 }} /></div>
-      {content}{sheet}
+      {sides}{content}{sheet}
     </Screen>
   );
 }

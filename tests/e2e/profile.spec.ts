@@ -205,3 +205,20 @@ test.describe('Profile', () => {
     await expect(page.getByText('Записей пока нет')).toBeVisible();
   });
 });
+
+test('measurements: the left and the right arm are separate, the chart says how they differ', async ({ authed: page }) => {
+  await open(page, 'profile/measure');
+  await page.getByLabel('Левая рука').fill('37,5');
+  await page.getByLabel('Правая рука').fill('38');
+  await page.getByLabel('Левое бедро').fill('60');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  const row = page.getByRole('link', { name: 'Рука', exact: true });
+  await expect(row).toContainText('лев.37,5 см');
+  await expect(row).toContainText('прав.38 см');
+  await expect(page.getByRole('link', { name: 'Бедро', exact: true })).toContainText('прав.—');
+  await row.click();
+  await expect(page.getByText('Правая больше на 0,5 см')).toBeVisible();
+  await page.getByRole('button', { name: 'Правая' }).click();
+  await expect(page).toHaveURL(/chart\/armR/);
+  await expect(page.locator('b').getByText('38', { exact: true })).toBeVisible();
+});
