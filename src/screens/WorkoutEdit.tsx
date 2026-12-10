@@ -9,7 +9,8 @@ import type { Exercise, Workout } from '../lib/types';
 import { ExerciseArt } from '../art';
 import { ErrorBox, Screen, Sheet, Skeleton, errText, toast } from '../ui';
 import { ExercisePicker } from './ExercisePicker';
-import { FreeForm, FreeWorkoutScreen } from './FreeWorkout';
+import { FreeForm, freeSub } from './FreeWorkout';
+import { SummaryBody } from './Summary';
 
 export interface DraftSet { w: string; r: string; plannedWeight: number | null; plannedReps: number }
 export interface DraftEx { exerciseId: number | null; name: string; kind: string | null; muscles: string | null; type: string; rest: number; sets: DraftSet[] }
@@ -128,13 +129,14 @@ const Row4 = ({ children }: { children: React.ReactNode }) => <>{children}</>;
 export function WorkoutEditScreen({ id, back }: { id: number; back?: string }) {
   const { wide } = useApp();
   const q = useQuery<{ workout: Workout }>(`/workouts/${id}`);
-  useEffect(() => { if (wide) go('workouts', id); }, [wide, id]);
-  if (wide) return null;
+  const free = q.data?.workout.free;
+  useEffect(() => { if (wide && q.data && !free) go('workouts', id); }, [wide, id, q.data, free]);
   if (q.error) return <Screen className="modal"><ErrorBox error={q.error} retry={q.reload} /></Screen>;
   if (!q.data) return <Screen className="modal"><Skeleton n={3} /></Screen>;
-  if (q.data.workout.free) return <FreeWorkoutScreen id={id} back={back} />;
   // Saving or cancelling returns to the screen it was opened from (the week, the calendar or the summary).
   const backTo = () => goBack(back ? `#/summary/${id}/${back}` : `#/summary/${id}`);
+  if (free) return <FreeForm w={q.data.workout} date={q.data.workout.date} onDone={backTo} />;
+  if (wide) return null;
   return <Screen className="modal"><Editor w={q.data.workout} onDone={backTo} onCancel={backTo} /></Screen>;
 }
 
@@ -166,20 +168,20 @@ export function WorkoutsScreen({ selected }: { selected: number | null }) {
             return (
               <a key={w.id} href={`#/workouts/${w.id}`} className="a-in" style={{ borderRadius: 18, padding: '12px 14px', background: on ? 'var(--hero)' : 'var(--card)', color: on ? '#fff' : 'var(--ink)' }}>
                 <b>{shortDate(w.date)}</b>
-                <div style={{ fontSize: 14, opacity: 0.85 }}>{w.title} · {w.free ? 'без программы' : w.status === 'finished' ? `${workoutStats(w).pct}%` : 'идёт'}</div>
+                <div style={{ fontSize: 14, opacity: 0.85 }}>{w.title} · {w.free ? freeSub(w) : w.status === 'finished' ? `${workoutStats(w).pct}%` : 'идёт'}</div>
               </a>
             );
           })}
           {!list.length && !planned ? <div className="empty">Здесь появятся тренировки</div> : null}
         </aside>
         <section className="col" style={{ flex: '3 1 560px', minWidth: 0, gap: 14 }}>
-          {sel?.free ? <FreeForm key={sel.id} w={sel} date={sel.date} onDone={() => go('workouts')} /> : sel ? (
+          {sel ? (
             <>
               <div className="between" style={{ flexWrap: 'wrap' }}>
                 <div><div className="muted" style={{ fontWeight: 700 }}>{WD_CAP[diffDays(sel.date, weekStart(sel.date))]}, {dayMonth(sel.date)}</div><h2 className="display" style={{ fontSize: 26 }}>{sel.title}</h2></div>
                 <a className="btn small sec" href={sel.status === 'finished' ? `#/summary/${sel.id}/workouts` : `#/workout/${sel.id}`}>{sel.status === 'finished' ? 'Итог ›' : 'Продолжить'}</a>
               </div>
-              <Editor w={sel} wide onDone={() => {}} onCancel={() => {}} />
+              {sel.free ? <><SummaryBody w={sel} bodyOnly /><a className="btn small sec" style={{ alignSelf: 'flex-start' }} href={`#/workout-edit/${sel.id}/workouts`}>Изменить</a></> : <Editor w={sel} wide onDone={() => {}} onCancel={() => {}} />}
             </>
           ) : planned && !todayW ? (
             <>

@@ -1,138 +1,160 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useApp } from '../app-context';
 import { api } from '../lib/api';
-import { isDayStr, today } from '../lib/dates';
-import { forget, invalidate, seed, useQuery } from '../lib/query';
-import { backTo } from '../lib/router';
+import { addDays, dayMonth, diffDays, isDayStr, plural, today, WD_CAP, weekStart } from '../lib/dates';
+import { invalidate, seed } from '../lib/query';
+import { backTo, getScroll, restoreScroll } from '../lib/router';
 import type { Workout } from '../lib/types';
-import { ErrorBox, Screen, Sheet, Skeleton, Spinner, errText, menuRow, toast } from '../ui';
+import { Icon } from '../art';
+import { Screen, Spinner, errText, toast } from '../ui';
 import { ExercisePicker } from './ExercisePicker';
-import { draftBad, draftOf, draftOut, DraftList, shortDate, toDraft, type DraftEx } from './WorkoutEdit';
+import { draftBad, draftOf, draftOut, DraftList, toDraft, type DraftEx } from './WorkoutEdit';
 
-/** Quick names: a tap fills the name in. */
-const NAMES = ['Бег', 'Зал', 'Плавание', 'Велосипед', 'Йога', 'Футбол'];
+const DUMBBELL = 'M3 12h3M18 12h3M6 8v8M18 8v8M9 10v4M15 10v4M9 12h6';
+/** What one tap records: the name and its icon. */
+const KINDS: { name: string; d: string }[] = [
+  { name: 'Силовая', d: DUMBBELL },
+  { name: 'Бег', d: 'M16 4.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0M7 10l3.5-2.5L14 9l2 3 3 .5M12.5 8.5L10.5 14l3.5 2.5V21M9.5 16.5L8 18.5H4.5' },
+  { name: 'Ходьба', d: 'M13.5 4a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0M8 12l1.5-3L12 8l2 3 2.5 1M12 8v6l3 3v4M12 14l-1.5 4L8 21' },
+  { name: 'Велосипед', d: 'M9.5 16.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M21.5 16.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M6 16.5l3.5-7H15l3 7M9.5 9.5l3 7H6M15 9.5l-.7-2.5H17M8 7h3' },
+  { name: 'Плавание', d: 'M3 16c1.5 0 1.5 1 3 1s1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1M3 20c1.5 0 1.5 1 3 1s1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1M6 13l5-3-2.5-3.5L13 5M11 10l3.5 3M19.5 9.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0' },
+  { name: 'Йога', d: 'M13.5 4.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0M12 9v5M12 9l-3 2.5-4 3M12 9l3 2.5 4 3M12 14c-2 3-5 4-8 5h16c-3-1-6-2-8-5' },
+  { name: 'Игра', d: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 3v18M3 12h18M5.6 5.6c3.5 3.5 3.5 9.3 0 12.8M18.4 5.6c-3.5 3.5-3.5 9.3 0 12.8' },
+];
+const OTHER = 'Другое';
+/** The name of a workout recorded with nothing picked: «just trained». */
+const PLAIN = 'Тренировка';
+const kindIcon = (title: string) => KINDS.find((k) => k.name === title)?.d ?? DUMBBELL;
+
+const dayText = (d: string) => `${d === today() ? 'Сегодня' : d === addDays(today(), -1) ? 'Вчера' : WD_CAP[diffDays(d, weekStart(d))]}, ${dayMonth(d)}`;
+/** «40 мин · 2 упражнения»; nothing filled in: «без программы». */
+export const freeSub = (w: Workout) => {
+  const n = w.exercises.length;
+  return [w.durationMin ? `${w.durationMin} мин` : null, n ? `${n} ${plural(n, ['упражнение', 'упражнения', 'упражнений'])}` : null].filter(Boolean).join(' · ') || 'без программы';
+};
 
 /**
  * «Записать тренировку»: a workout outside the program (a run, a session with a friend…) on any day up to today.
- * Only the name is needed; length, a note and exercises with their sets are up to you. It never takes a program day.
- * `id` edits a recorded one (with «Удалить»); `date` is the day a new one is for (today if none).
+ * «Записать» works at once; what it was, the length, a note and exercises are all optional.
  */
-export function FreeWorkoutScreen({ id, date, back }: { id?: number; date?: string; back?: string }) {
-  const q = useQuery<{ workout: Workout }>(id ? `/workouts/${id}` : null);
-  if (id && q.error) return <Screen className="modal"><ErrorBox error={q.error} retry={q.reload} /></Screen>;
-  if (id && !q.data) return <Screen className="modal"><Skeleton n={3} /></Screen>;
-  const fallback = `#/${back || 'log'}`; // when the app was opened right here
-  return <Screen className="modal"><FreeForm key={id ?? 'new'} w={q.data?.workout} date={isDayStr(date) && date <= today() ? date : today()} onDone={() => backTo(fallback)} /></Screen>;
+export function FreeNewScreen({ date, back }: { date?: string; back?: string }) {
+  return <FreeForm date={isDayStr(date) && date <= today() ? date : today()} onDone={() => backTo(`#/${back || 'log'}`)} />;
 }
 
+/** The form, for a new one or (`w`) to edit a recorded one. */
 export function FreeForm({ w, date, onDone }: { w?: Workout; date: string; onDone: () => void }) {
   const { wide } = useApp();
-  const [title, setTitle] = useState(w?.title ?? '');
-  const [day, setDay] = useState(w?.date ?? date);
+  const known = !w || w.title === PLAIN || KINDS.some((k) => k.name === w.title);
+  const [kind, setKind] = useState<string | null>(!w || w.title === PLAIN ? null : known ? w.title : OTHER);
+  const [own, setOwn] = useState(known ? '' : w!.title);
+  const [day, setDay] = useState(date);
   const [dur, setDur] = useState(w?.durationMin ? String(w.durationMin) : '');
   const [note, setNote] = useState(w?.note ?? '');
   const [ex, setEx] = useState<DraftEx[]>(() => (w ? toDraft(w) : []));
-  const [pick, setPick] = useState(false);
+  const [pick, setPickState] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [del, setDel] = useState(false);
+  const formScroll = useRef(0);
+  const setPick = (on: boolean) => {
+    if (on) { formScroll.current = getScroll(); setPickState(true); restoreScroll(0); }
+    else { setPickState(false); restoreScroll(formScroll.current); }
+  };
   const t = today();
-
-  const durBad = dur !== '' && !(/^\d{1,4}$/.test(dur) && Number(dur) >= 1 && Number(dur) <= 1440);
-  const invalid = !title.trim() || !isDayStr(day) || day > t || durBad || draftBad(ex);
+  const title = kind === OTHER ? own.trim() || PLAIN : kind ?? PLAIN;
 
   const save = async () => {
-    if (invalid || busy) return;
+    if (busy) return;
+    if (draftBad(ex)) { toast('Проверьте вес и повторы'); return; }
+    if (ex.some((e) => e.sets.some((s) => s.w !== '' && s.r === ''))) { toast('Укажите повторы'); return; }
     setBusy(true);
-    const body = { free: true, title: title.trim(), date: day, durationMin: dur === '' ? null : Number(dur), note: note.trim() || null, exercises: draftOut(ex, true) };
+    // a set left blank is not a missed one: there was no plan
+    const exercises = draftOut(ex.map((e) => ({ ...e, sets: e.sets.filter((s) => s.r !== '') })), true);
+    const body = { free: true, title, date: day, durationMin: Number(dur) || null, note: note.trim() || null, exercises };
     try {
       if (w) await api('PUT', `/workouts/${w.id}`, body);
       else {
         const r = await api<{ workout: Workout }>('POST', '/workouts', body);
         seed(`/workouts/${r.workout.id}`, r);
       }
-      if (w) invalidate(`/workouts/${w.id}`);
       invalidate('/workouts');
       toast(w ? 'Сохранено' : 'Тренировка записана');
       onDone();
     } catch (e) { toast(errText(e)); setBusy(false); }
   };
-  const remove = async () => {
-    if (!w || busy) return;
-    setBusy(true);
-    try { await api('DELETE', `/workouts/${w.id}`); forget(`/workouts/${w.id}`); invalidate('/workouts'); toast('Тренировка удалена'); onDone(); }
-    catch (e) { toast(errText(e)); setBusy(false); }
-  };
 
   if (pick) {
-    return <ExercisePicker subtitle={title.trim() || 'Тренировка'} existing={ex.map((e) => e.exerciseId ?? 0)} onBack={() => setPick(false)} onPick={(e) => {
-      setEx((p) => [...p, { ...draftOf(e), sets: [{ w: '', r: '', plannedWeight: null, plannedReps: 0 }] }]);
+    return <Screen className="modal"><ExercisePicker subtitle={title} existing={ex.map((e) => e.exerciseId ?? 0)} onBack={() => setPick(false)} onPick={(e) => {
+      setEx((p) => [...p, draftOf(e)]);
       setPick(false);
-    }} />;
+    }} /></Screen>;
   }
 
-  const saveBtn = <button className="link" onClick={save} disabled={invalid || busy} style={{ color: invalid ? 'var(--muted)' : 'var(--acc)' }}>{busy ? <Spinner /> : 'Сохранить'}</button>;
+  const bare: React.CSSProperties = { border: 0, background: 'none', outline: 'none', padding: 0, minWidth: 0, fontSize: 17, color: 'var(--ink)' };
+  const cta = <button className="btn big blue" style={{ height: 60, width: wide ? 320 : undefined }} onClick={save} aria-busy={busy}>{busy ? <Spinner /> : w ? 'Сохранить' : 'Записать'}</button>;
   return (
-    <div className="col" style={{ gap: 14, maxWidth: wide ? 560 : undefined }}>
-      <div className="navbar">
-        <button className="link" onClick={onDone}>Отмена</button>
-        <b>{w ? shortDate(w.date) : 'Записать тренировку'}</b>
-        {saveBtn}
-      </div>
-      <div className="sub" style={{ fontSize: 14 }}>Без программы: пробежка, тренировка с другом… В программе день не займёт.</div>
-      <div className="field">
-        <label htmlFor="fw-title">Что делали</label>
-        <input id="fw-title" className="input" value={title} maxLength={120} placeholder="Например: Бег" onChange={(e) => setTitle(e.target.value)} />
-        <div className="chips" role="group" aria-label="Быстрый выбор">
-          {NAMES.map((x) => <button key={x} type="button" className="chip" aria-pressed={title.trim() === x} onClick={() => setTitle(x)}>{x}</button>)}
+    <Screen className={wide ? 'modal' : 'modal fixed-cta'}>
+      <div className="col" style={{ gap: 14, maxWidth: wide ? 560 : undefined }}>
+        <div><button className="link" onClick={onDone}>‹ Назад</button></div>
+        <h1 className="display a-h" style={{ fontSize: 24 }}>{w ? 'Изменить тренировку' : 'Записать тренировку'}</h1>
+
+        <div className="row" style={{ gap: 8 }} role="group" aria-label="День">
+          <button className="icon-btn" aria-label="Предыдущий день" onClick={() => setDay(addDays(day, -1))}>‹</button>
+          <b className="grow" style={{ textAlign: 'center', fontSize: 17 }}>{dayText(day)}</b>
+          <button className="icon-btn" aria-label="Следующий день" disabled={day >= t} style={{ opacity: day >= t ? 0.35 : 1 }} onClick={() => setDay(addDays(day, 1))}>›</button>
         </div>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-        <div className="field" style={{ minWidth: 0 }}>
-          <label htmlFor="fw-date">Дата</label>
-          <input id="fw-date" type="date" className="input" value={day} max={t} aria-invalid={!isDayStr(day) || day > t} onChange={(e) => setDay(e.target.value)} style={{ minWidth: 0 }} />
+
+        <div role="group" aria-label="Что это было" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
+          {[...KINDS, { name: OTHER, d: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4' }].map((k) => {
+            const on = kind === k.name;
+            return (
+              <button key={k.name} aria-pressed={on} onClick={() => setKind(on ? null : k.name)} style={{
+                height: 78, borderRadius: 18, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6,
+                background: on ? 'var(--hero)' : 'var(--card)', color: on ? 'var(--onHero)' : 'var(--ink)', boxShadow: 'var(--shadow)',
+              }}>
+                <span style={{ display: 'flex', color: on ? 'inherit' : 'var(--acc)' }}><Icon d={k.d} size={26} /></span>
+                <span style={{ fontSize: 12, fontWeight: 800 }}>{k.name}</span>
+              </button>
+            );
+          })}
         </div>
-        <div className="field" style={{ minWidth: 0 }}>
-          <label htmlFor="fw-dur">Длительность, мин</label>
-          <input id="fw-dur" className="input" inputMode="numeric" value={dur} placeholder="—" aria-invalid={durBad} onChange={(e) => setDur(e.target.value.trim())} />
+        {kind === OTHER ? <input className="input a-in" aria-label="Название" autoFocus={!w} maxLength={120} placeholder="Название" value={own} onChange={(e) => setOwn(e.target.value)} /> : null}
+
+        <div className="list">
+          <label>
+            <b className="grow">Длительность</b>
+            <input aria-label="Длительность, мин" inputMode="numeric" placeholder="—" value={dur} onChange={(e) => setDur(e.target.value.replace(/\D/g, '').slice(0, 3))}
+              style={{ ...bare, width: 56, height: 44, textAlign: 'right', fontWeight: 800 }} />
+            <span className="muted">мин</span>
+          </label>
+          <label>
+            <input className="grow" aria-label="Заметка" maxLength={1000} placeholder="Заметка" value={note} onChange={(e) => setNote(e.target.value)} style={{ ...bare, height: 44 }} />
+          </label>
         </div>
+
+        {ex.length ? <span className="label">Упражнения</span> : null}
+        <DraftList ex={ex} setEx={setEx} onAdd={() => setPick(true)} />
+        {wide ? cta : null}
       </div>
-      <div className="field">
-        <label htmlFor="fw-note">Заметка <span className="muted" style={{ fontWeight: 500 }}>· необязательно</span></label>
-        <textarea id="fw-note" rows={2} className="input" style={{ height: 'auto', padding: 12, resize: 'vertical' }} maxLength={1000} placeholder="С кем, где, как прошло" value={note} onChange={(e) => setNote(e.target.value)} />
-      </div>
-      <span className="label">Упражнения <span className="muted" style={{ fontWeight: 500 }}>· необязательно</span></span>
-      <DraftList ex={ex} setEx={setEx} onAdd={() => setPick(true)} />
-      {w ? <button className="btn outline" style={{ color: 'var(--warn)' }} onClick={() => setDel(true)}>Удалить тренировку</button> : null}
-      <Sheet open={del} onClose={() => setDel(false)} label="Удалить тренировку">
-        <b style={{ fontSize: 18 }}>Удалить тренировку?</b>
-        <div className="col" style={{ gap: 0 }}>
-          <button disabled={busy} onClick={() => void remove()} style={{ ...menuRow, color: 'var(--warn)' }}>Да, удалить</button>
-          <button onClick={() => setDel(false)} style={{ ...menuRow, borderBottom: 0 }}>Нет, оставить</button>
-        </div>
-      </Sheet>
-    </div>
+      {!wide ? <div className="fixed-bottom">{cta}</div> : null}
+    </Screen>
   );
 }
 
-/** A day's workout outside the program, as a card of the day: its name, length, exercises; a tap opens it. */
+/** A day's workout outside the program: a card like the program's one; a tap opens its summary. */
 export function FreeCard({ w, from }: { w: Workout; from: string }) {
-  const n = w.exercises.length;
-  const bits = ['без программы', w.durationMin ? `${w.durationMin} мин` : null, n ? `${n} упр.` : null].filter(Boolean).join(' · ');
   return (
-    <a href={`#/free/${w.id}/${from}`} className="card row a-in" style={{ gap: 10 }}>
-      <span style={{ color: 'var(--acc)', fontWeight: 800, fontSize: 18, width: 22, textAlign: 'center' }}>✓</span>
-      <div className="grow" style={{ minWidth: 0 }}>
+    <a href={`#/summary/${w.id}/${from}`} className="card row a-in">
+      <span style={{ color: 'var(--acc)', display: 'flex' }}><Icon d={kindIcon(w.title)} size={22} /></span>
+      <div className="grow">
         <b className="ell" style={{ display: 'block' }}>{w.title}</b>
-        <div className="sub" style={{ fontSize: 14 }}>{bits}</div>
-        {w.note ? <div className="sub ell" style={{ fontSize: 13 }}>{w.note}</div> : null}
+        <div className="sub ell" style={{ fontSize: 14 }}>✓ {freeSub(w)}</div>
       </div>
-      <span className="muted" style={{ fontWeight: 800 }}>›</span>
+      <span style={{ color: 'var(--acc)', fontWeight: 800 }}>›</span>
     </a>
   );
 }
 
-/** «+ Записать тренировку» for a day up to today. */
+/** A quiet «+ Записать другую тренировку» under a day's workouts (a plain rest day has the button in its own card). */
 export function FreeAdd({ date, from }: { date: string; from: string }) {
   if (date > today()) return null;
-  return <a className="btn sec" href={`#/free/new/${date}/${from}`} style={{ height: 48, borderRadius: 18, fontSize: 15 }}>+ Записать тренировку</a>;
+  return <a className="link" href={`#/free/new/${date}/${from}`} style={{ alignSelf: 'center', fontSize: 15 }}>+ Записать другую тренировку</a>;
 }

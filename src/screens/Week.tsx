@@ -256,6 +256,7 @@ export function WorkoutCard({ d, calendar, canTrain, from = 'calendar', move }: 
       return (
         <div className="card col a-in" style={{ gap: 12 }}>
           <div className="row">{icon}<div className="grow"><b>{d.free.length ? 'По программе отдых' : 'День отдыха'}</b><div className="sub">{d.free.length ? 'тренировки по программе нет' : 'тренировки нет'}</div></div></div>
+          {d.date <= t && !d.free.length ? <a className="btn small sec" style={{ alignSelf: 'stretch' }} href={`#/free/new/${d.date}/${from}`}>Записать тренировку</a> : null}
           {here ? <button className="btn small sec" aria-expanded={pick === 'here'} onClick={() => setPick(pick === 'here' ? null : 'here')}>Перенести сюда тренировку</button> : null}
           {here && pick === 'here' ? (
             <div className="col a-in" style={{ gap: 8, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
@@ -373,7 +374,7 @@ function DayPanel({ d, onToday, canTrain, move }: { d: DayInfo; onToday: () => v
       <a href={`#/food/${d.date}`} style={{ display: 'block' }}><FoodCard d={d} /></a>
       <WorkoutCard key={d.date} d={d} canTrain={canTrain} calendar from="week" move={move} />
       {d.free.map((w) => <FreeCard key={w.id} w={w} from="week" />)}
-      <FreeAdd date={d.date} from="week" />
+      {d.isTraining || canTrain ? <FreeAdd date={d.date} from="week" /> : null}
     </>
   );
 }

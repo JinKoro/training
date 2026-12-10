@@ -8,6 +8,9 @@ import { ErrorBox, Screen, Skeleton } from '../ui';
 import { FoodCard, WorkoutCard } from './Week';
 import { FreeAdd, FreeCard } from './FreeWorkout';
 
+/** The day picked on the calendar, kept while the app is open: back from its workout lands on the same day. */
+let lastSel: { key: string; sel: string } | null = null;
+
 /** Month calendar. `food`: opened from the food diary — same grid, the panel shows that day's food with a button to open it. */
 export function CalendarScreen({ date, food }: { date?: string; food?: boolean }) {
   const { wide } = useApp();
@@ -18,7 +21,9 @@ export function CalendarScreen({ date, food }: { date?: string; food?: boolean }
   const daysInMonth = new Date(a.getFullYear(), a.getMonth() + 1, 0).getDate();
   const days = useMemo(() => Array.from({ length: daysInMonth }, (_, i) => addDays(first, i)), [first, daysInMonth]);
   const data = useDays(days);
-  const [sel, setSel] = useState<string | null>(null);
+  const key = `${food ? 'food' : 'cal'} ${anchor}`;
+  const [sel, setSelState] = useState<string | null>(() => (lastSel?.key === key ? lastSel.sel : null));
+  const setSel = (d: string | null) => { lastSel = d ? { key, sel: d } : null; setSelState(d); };
   const inMonth = (d: string) => d.slice(0, 7) === first.slice(0, 7);
   const selected = sel && inMonth(sel) ? sel : (inMonth(anchor) ? anchor : first);
   const lead = diffDays(first, weekStart(first));
@@ -82,7 +87,7 @@ export function CalendarScreen({ date, food }: { date?: string; food?: boolean }
         <span className="display" style={{ fontSize: 17 }}>{d.isToday ? `Сегодня, ${dayMonth(d.date)}` : `${WD_CAP[diffDays(d.date, weekStart(d.date))]}, ${dayMonth(d.date)}`}</span>
         <b style={{ fontSize: 14, color: status[1] }}>{status[0]}</b>
       </div>
-      {!food ? <><WorkoutCard d={d} calendar />{d.free.map((w) => <FreeCard key={w.id} w={w} from="calendar" />)}<FreeAdd date={d.date} from="calendar" /></> : null}
+      {!food ? <><WorkoutCard d={d} calendar />{d.free.map((w) => <FreeCard key={w.id} w={w} from="calendar" />)}{d.isTraining ? <FreeAdd date={d.date} from="calendar" /> : null}</> : null}
       <FoodCard d={d} title="Еда" meals />
       {food ? <a className="btn" href={`#/food/${d.date}`}>Открыть день</a> : (
         <a className="btn sec" href={`#/food/${d.date}`} style={{ height: 48, borderRadius: 18, fontSize: 15 }}>

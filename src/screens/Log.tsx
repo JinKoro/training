@@ -7,6 +7,7 @@ import type { Workout } from '../lib/types';
 import { ErrorBox, Screen, Skeleton } from '../ui';
 import { replace } from '../lib/router';
 import { ProgressBody } from './Progress';
+import { freeSub } from './FreeWorkout';
 
 const SHORT_M = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 
@@ -15,9 +16,10 @@ let shownWeeks = 4;
 
 export function LogScreen({ tab = 'list' }: { tab?: 'list' | 'progress' }) {
   const { wide } = useApp();
+  const add = <a className="btn small sec" href={`#/free/new/${today()}/log`} aria-label="Записать тренировку">+ Записать</a>;
   return (
-    <Screen title="Журнал">
-      {!wide ? <h1 className="h1 a-h">Журнал</h1> : null}
+    <Screen title="Журнал" actions={add}>
+      {!wide ? <div className="between"><h1 className="h1 a-h">Журнал</h1>{add}</div> : null}
       <div className="col" style={{ gap: 14, maxWidth: wide ? 760 : undefined }}>
         {/* the two parts are one screen: switching doesn't add a step to «Назад» */}
         <div className="seg" role="tablist" aria-label="Журнал">
@@ -70,7 +72,6 @@ function WorkoutList() {
   return (
     <>
       <div className="col" style={{ gap: 18 }}>
-        <a className="btn sec" href={`#/free/new/${t}/log`} style={{ height: 48, borderRadius: 18, fontSize: 15 }}>+ Записать тренировку</a>
         {q.error ? <ErrorBox error={q.error} retry={q.reload} /> : !groups ? <Skeleton n={4} /> : !groups.length ? <div className="empty">Здесь появятся прошедшие тренировки</div> : groups.map((g, gi) => {
           // «N из M»: sessions of the program; workouts outside it are not part of the plan
           const prog = g.rows.filter((r) => r.kind === 'missed' || !r.w.free);
@@ -95,12 +96,10 @@ function WorkoutList() {
                     return <div key={date} style={{ color: '#8A857E' }}>{left}<div className="grow"><b>{r.title}</b><div style={{ fontSize: 13, fontWeight: 700 }}>пропущена</div></div><b>—</b></div>;
                   }
                   if (r.w.free) {
-                    const n = r.w.exercises.length;
-                    const bits = ['без программы', r.w.durationMin ? `${r.w.durationMin} мин` : null, n ? `${n} ${plural(n, ['упражнение', 'упражнения', 'упражнений'])}` : null].filter(Boolean).join(' · ');
                     return (
-                      <a key={r.w.id} href={`#/free/${r.w.id}/log`}>
+                      <a key={r.w.id} href={`#/summary/${r.w.id}/log`}>
                         {left}
-                        <div className="grow" style={{ minWidth: 0 }}><b>{r.w.title}</b><div className="sub">{bits}</div></div>
+                        <div className="grow" style={{ minWidth: 0 }}><b>{r.w.title}</b><div className="sub ell">{freeSub(r.w)}</div></div>
                         <b style={{ color: 'var(--goodT)' }}>✓</b>
                       </a>
                     );
