@@ -252,18 +252,7 @@ export function FreeCard({ w, from }: { w: Workout; from: string }) {
   );
 }
 
-/** «Записать тренировку» for today on the sport screen: a row like its other cards. */
-export function FreeStart() {
-  return (
-    <a href={`#/free/new/${today()}/sport`} className="card row a-in">
-      <span style={{ color: 'var(--acc)', display: 'flex' }}><Icon d="M12 5v14M5 12h14" size={22} /></span>
-      <div className="grow"><b>Записать тренировку</b><div className="sub" style={{ fontSize: 14 }}>бег, зал с другом — вне программы</div></div>
-      <span style={{ color: 'var(--acc)', fontWeight: 800 }}>›</span>
-    </a>
-  );
-}
-
-/** A quiet «+ Записать другую тренировку» under a day's workouts (a plain rest day has the button in its own card). */
+/** «+ Записать тренировку» under a day's workouts (a plain rest day has the button in its own card). */
 export function FreeAdd({ date, from }: { date: string; from: string }) {
   if (date > today()) return null;
   return <a className="btn small ghost" href={`#/free/new/${date}/${from}`} style={{ alignSelf: 'stretch' }}>+ Записать тренировку</a>;

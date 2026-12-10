@@ -11,7 +11,7 @@ import type { Exercise, Macros, Workout } from '../lib/types';
 import { FoodArt, Icon } from '../art';
 import { errText, ErrorBox, MacroBar, NoNormCard, Screen, Skeleton, toast } from '../ui';
 
-import { FreeAdd, FreeCard, FreeStart } from './FreeWorkout';
+import { FreeAdd, FreeCard } from './FreeWorkout';
 
 const MACRO_COLORS = ['var(--chart)', 'var(--warn)', 'var(--good)'];
 const MACRO_NAMES = ['Белки', 'Жиры', 'Углеводы'];
@@ -346,7 +346,7 @@ export function WorkoutCard({ d, calendar, canTrain, from = 'calendar', move }: 
   );
 }
 
-/** Today on the sport screen: the program's session (if there is one or one can be done), the current program's card (children), what was recorded outside it, and «Записать тренировку». */
+/** Today on the sport screen: the program's session (if there is one or one can be done), the current program's card (children), what was recorded outside it. Recording one is on the week and in the journal. */
 export function TodayWorkout({ children }: { children?: ReactNode }) {
   const { programs } = useApp();
   const days = useMemo(() => weekDays(weekStart(today())), []);
@@ -362,7 +362,6 @@ export function TodayWorkout({ children }: { children?: ReactNode }) {
       {d.workout || d.planned || canTrain ? <WorkoutCard d={d} canTrain={canTrain} from="sport" /> : null}
       {children}
       {d.free.map((w) => <FreeCard key={w.id} w={w} from="sport" />)}
-      <FreeStart />
     </>
   );
 }

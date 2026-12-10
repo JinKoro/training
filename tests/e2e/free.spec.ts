@@ -34,7 +34,11 @@ test.describe('A workout outside the program («Записать трениро�
     await open(page, 'week');
     await expect(page.getByRole('link', { name: '+ Записать тренировку' })).toBeVisible();
     await open(page, 'sport');
-    await page.getByRole('link', { name: /Записать тренировку/ }).click();
+    await expect(page.getByRole('heading', { name: 'Спорт' })).toBeVisible();
+    await expect(page.getByText('Прога').first()).toBeVisible();
+    await expect(page.getByRole('link', { name: /Записать/ })).toHaveCount(0); // recorded from the week and the journal
+    await open(page, 'week');
+    await page.getByRole('link', { name: '+ Записать тренировку' }).click();
     await expect(page.getByRole('button', { name: 'Следующий день' })).toBeDisabled(); // not in the future
     await page.getByRole('button', { name: 'Бег' }).click();
     const min = page.getByLabel('Длительность, мин');
@@ -56,7 +60,8 @@ test.describe('A workout outside the program («Записать трениро�
     await expect(min).toHaveValue('40');
     await page.getByLabel('Заметка').fill('с Пашей в парке');
     await page.getByRole('button', { name: 'Записать', exact: true }).click();
-    await expect(page).toHaveURL(/#\/sport$/);
+    await expect(page).toHaveURL(/#\/week$/);
+    await open(page, 'sport');
     await expect(page.getByRole('link', { name: /Бег.*40 мин/ })).toBeVisible();
     await open(page, 'log');
     await expect(page.getByRole('link', { name: /Бег.*40 мин/ })).toBeVisible();
