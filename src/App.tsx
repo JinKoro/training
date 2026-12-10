@@ -5,6 +5,7 @@ import { go, useRoute } from './lib/router';
 import { ThemeContext, readStoredPref, storePref, useResolvedTheme, type ThemePref } from './lib/theme';
 import type { Exercise, Me, Program } from './lib/types';
 import { AppContext, useApp, type AppCtx } from './app-context';
+import { TopStrip } from './top-strip';
 import { Icon, Logo, LOGOUT_ICON_D, SIDEBAR_ITEMS, TAB_ICONS } from './art';
 import { Beta, ErrorBox, Skeleton } from './ui';
 import { AuthScreen } from './screens/Auth';
@@ -87,6 +88,7 @@ function Authed({ wide, pref, setPref, onLogout }: { wide: boolean; pref: ThemeP
   if (!ctx) {
     return (
       <div className="page modal" style={{ paddingTop: 60 }}>
+        {wide ? null : <TopStrip />}
         {err ? <ErrorBox error={err} retry={() => { void meQ.reload(); void exQ.reload(); void prQ.reload(); }} /> : <Skeleton n={4} />}
       </div>
     );
@@ -127,7 +129,7 @@ function Shell() {
   const fullscreen = r[0] === 'workout';
   const content = <Routes r={r} />;
   if (fullscreen && wide) return content;
-  if (fullscreen) return <div className="shell-m"><div className="status-bg" aria-hidden /><div className="scroller">{content}</div></div>;
+  if (fullscreen) return <div className="shell-m"><TopStrip /><div className="scroller">{content}</div></div>;
   if (wide) {
     return (
       <div className="shell-d">
@@ -138,7 +140,7 @@ function Shell() {
   }
   return (
     <div className={`shell-m ${nav.bar ? 'has-bar' : ''}`}>
-      <div className="status-bg" aria-hidden />
+      <TopStrip color={r[0] === 'food' && r[2] === 'scan' ? '#07090C' : undefined} />
       <div className="scroller">{content}</div>
       {nav.bar ? <><LiveBar route={r.join('/')} wide={false} /><TabBar active={nav.tab} /></> : null}
     </div>

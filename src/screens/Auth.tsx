@@ -1,3 +1,4 @@
+import { TopStrip } from '../top-strip';
 import { useState, type FormEvent } from 'react';
 import { api, ApiError, setToken } from '../lib/api';
 import { useRoute } from '../lib/router';
@@ -31,7 +32,7 @@ export function AuthScreen({ wide, onAuthed }: { wide: boolean; onAuthed: (token
   // Stored at once, like after step 1 of the ordinary sign-up: the app opens signed in if closed mid-way.
   const google = made ? <BodySteps token={made} onAuthed={onAuthed} wide={wide} />
     : r[0] === 'google' ? <GoogleFinish key={r[1]} result={r[1] ?? ''} onAuthed={onAuthed} onNew={(t) => { setToken(t); setMade(t); }} /> : null;
-  if (!wide) return <div className="page modal" style={{ minHeight: '100dvh', paddingTop: 'calc(40px + var(--safe-top))' }}>{google ?? (mode === 'login' ? <Login onAuthed={onAuthed} /> : <Register onAuthed={onAuthed} />)}</div>;
+  if (!wide) return <div className="page modal" style={{ minHeight: '100dvh', paddingTop: 'calc(40px + var(--safe-top))' }}><TopStrip />{google ?? (mode === 'login' ? <Login onAuthed={onAuthed} /> : <Register onAuthed={onAuthed} />)}</div>;
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', minHeight: '100dvh' }}>
       <section style={{ flex: '1 1 520px', background: 'var(--hero)', color: '#fff', padding: 56, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 32 }}>

@@ -65,14 +65,16 @@ html.theme-switch *, html.theme-switch *::before, html.theme-switch *::after { t
 
 /* ---------- layout ---------- */
 :root { --cardBorder: transparent; }
-.shell-m { position: fixed; top: var(--app-top, 0px); left: 0; right: 0; height: var(--app-h, 100dvh); display: flex; flex-direction: column; overflow: hidden; }
+.shell-m { background: var(--bg); position: fixed; top: var(--app-top, 0px); left: 0; right: 0; height: var(--app-h, 100dvh); display: flex; flex-direction: column; overflow: hidden; }
 /* Nothing to scroll on the page itself (only the content area inside the shell scrolls). No overflow: hidden on
    the root: iOS would clip the fixed shell to its too-short launch viewport and cut off the tab bar. */
 html:has(.shell-m) body, html:has(.shell-m) #root { min-height: 0; height: 0; }
 /* The strip under the status bar / notch. iOS 26 no longer takes its colour from theme-color: it samples what is
    at the top edge of the screen, which was whatever had scrolled there (an orange card, a grey one). A fixed strip
-   of the page colour across the top gives it the background every time; content scrolls under it, as in an app. */
-.status-bg { position: fixed; top: 0; left: 0; right: 0; height: max(var(--safe-top), 1px); background: var(--bg); z-index: 30; pointer-events: none; }
+   of the page colour across the top gives it the background every time; content scrolls under it, as in an app.
+   At least 12px high even where the app starts below the status bar (no safe area): iOS ignores a thinner one and
+   takes the colour of the content. Above the sheets' dimming too, or that grey would stay up there. */
+.status-bg { position: fixed; top: 0; left: 0; right: 0; height: max(var(--safe-top), 12px); background: var(--bg); z-index: 50; }
 .scroller { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .shell-m.has-bar .page { padding-bottom: 24px; }
 .page { padding: calc(16px + var(--safe-top)) max(16px, env(safe-area-inset-right)) calc(104px + var(--safe-bottom)) max(16px, env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 14px; max-width: 640px; margin: 0 auto; }

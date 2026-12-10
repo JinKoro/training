@@ -405,3 +405,15 @@ test.describe('Back keeps the list where it was', () => {
     await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(0);
   });
 });
+
+test('the status bar strip takes the orange of the workout and gives it back on leaving', async ({ authed: page, user }) => {
+  await setup(user);
+  await startFromWeek(page);
+  const strip = page.locator('.status-bg'), meta = page.locator('meta[name="theme-color"]');
+  await expect(strip).toHaveCSS('background-color', 'rgb(255, 90, 31)');
+  await expect(meta).toHaveAttribute('content', 'rgb(255, 90, 31)');
+  expect((await strip.boundingBox())!.height).toBeGreaterThanOrEqual(12);
+  await page.getByRole('button', { name: 'Свернуть тренировку' }).click();
+  await expect(strip).toHaveCSS('background-color', 'rgb(246, 245, 242)');
+  await expect(meta).toHaveAttribute('content', 'rgb(246, 245, 242)');
+});

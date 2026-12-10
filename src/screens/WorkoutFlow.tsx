@@ -1,3 +1,4 @@
+import { useTopColor } from '../top-strip';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../app-context';
 import { api } from '../lib/api';
@@ -53,6 +54,7 @@ export function WorkoutFlow({ id }: { id: number }) {
 }
 
 function Flow({ workout }: { workout: Workout }) {
+  useTopColor('var(--hero)');
   const { exById } = useApp();
   const EX: Ex[] = useMemo(() => workout.exercises.map((e) => ({
     name: e.name, kind: e.kind, muscles: e.muscles ?? '', rest: e.rest, type: e.type,
