@@ -105,8 +105,8 @@ html:has(.shell-m) body, html:has(.shell-m) #root { min-height: 0; height: 0; }
 .btn.big { height: 60px; border-radius: 22px; font-family: var(--display); font-size: 17px; }
 .btn.blue { background: var(--hero); color: var(--onHero); }
 .btn.sec { background: var(--btn); color: var(--ink); }
-.btn.ghost { background: var(--card); color: var(--acc); border: 1.5px solid color-mix(in srgb, var(--acc) 45%, transparent); }
-.btn.outline { background: transparent; color: var(--ink); border: 1px solid var(--track); }
+.btn.ghost { background: transparent; color: var(--acc); border: 1.5px dashed color-mix(in srgb, var(--acc) 65%, transparent); }
+.btn.outline { background: var(--card); color: var(--ink); border: 1.5px solid color-mix(in srgb, var(--ink) 22%, transparent); }
 .btn.danger { background: transparent; color: var(--warnT); border: 2px solid var(--warn); }
 .btn.small { height: 44px; border-radius: 14px; font-size: 15px; padding: 0 14px; }
 .btn:disabled, .btn[aria-disabled="true"] { background: var(--line); color: var(--muted); cursor: default; transform: none; filter: none; }
@@ -125,11 +125,10 @@ html:has(.shell-m) body, html:has(.shell-m) #root { min-height: 0; height: 0; }
 /* Minutes ruler: dragged sideways under a fixed mark, one step = 5 minutes. */
 .ruler { position: relative; }
 .ruler::after { content: ''; position: absolute; left: 50%; top: 0; width: 4px; height: 38px; margin-left: -2px; border-radius: 2px; background: var(--acc); pointer-events: none; }
-.ruler > div { display: flex; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 0 calc(50% - 7px); touch-action: pan-x pan-y; border-radius: 12px;
+.ruler > div { display: flex; overflow: hidden; padding: 0 calc(50% - 7px); touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; border-radius: 12px;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); }
-.ruler > div::-webkit-scrollbar { display: none; }
 .ruler > div:focus-visible { outline: 2px solid var(--acc); }
-.ruler > div > i { flex: none; width: 14px; height: 60px; scroll-snap-align: center; position: relative; font-style: normal; }
+.ruler > div > i { flex: none; width: 14px; height: 60px; position: relative; font-style: normal; }
 .ruler > div > i::before { content: ''; position: absolute; left: 6px; top: 8px; width: 2px; height: 14px; border-radius: 1px; background: var(--muted); opacity: .45; }
 .ruler > div > i[data-n]::before { height: 24px; opacity: 1; }
 .ruler > div > i[data-n]::after { content: attr(data-n); position: absolute; left: 50%; top: 40px; transform: translateX(-50%); font-size: 13px; font-weight: 800; color: var(--muted); }

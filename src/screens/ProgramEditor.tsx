@@ -215,12 +215,12 @@ function Editor({ mode, program, week }: { mode: 'new' | 'edit'; program?: Progr
             <>
               {filled ? (
                 <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                  <button className="chip" style={{ border: '1px solid var(--track)', color: 'var(--acc)', background: 'transparent' }} onClick={() => forWeek((r) => {
+                  <button className="chip" style={{ border: '1.5px solid color-mix(in srgb, var(--acc) 45%, transparent)', color: 'var(--acc)', background: 'var(--card)' }} onClick={() => forWeek((r) => {
                     const parts = r.kg.split('/').map((x) => Number(x.trim().replace(',', '.')));
                     if (!r.kg.trim() || parts.some((x) => !Number.isFinite(x)) || parts.every((x) => x <= 0)) return r;
                     return { ...r, kg: parts.map((x) => (x > 0 ? fmtKg(x + 2.5) : fmtKg(x))).join('/') };
                   })}>+2,5 кг всем</button>
-                  <button className="chip" style={{ border: '1px solid var(--track)', color: 'var(--acc)', background: 'transparent' }} onClick={() => forWeek((r) => ({ ...r, sets: String(Math.min(20, (Number(r.sets) || 0) + 1)) }))}>+1 подход всем</button>
+                  <button className="chip" style={{ border: '1.5px solid color-mix(in srgb, var(--acc) 45%, transparent)', color: 'var(--acc)', background: 'var(--card)' }} onClick={() => forWeek((r) => ({ ...r, sets: String(Math.min(20, (Number(r.sets) || 0) + 1)) }))}>+1 подход всем</button>
                 </div>
               ) : null}
               {list.length ? (

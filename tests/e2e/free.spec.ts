@@ -5,7 +5,7 @@ test.describe('A workout outside the program («Записать трениро�
     const t = today();
     await call(user.token, 'POST', '/workouts', { free: true, title: 'Плавание', date: addDays(t, -1), exercises: [] }); // not an empty app
     await open(page, 'week');
-    await page.getByRole('link', { name: 'Записать тренировку', exact: true }).click();
+    await page.getByRole('link', { name: '+ Записать тренировку', exact: true }).click();
     await expectNoLayoutProblems(page, 'free/new');
     await page.getByRole('button', { name: 'Записать', exact: true }).click();
     await expect(toast(page)).toHaveText('Тренировка записана');
@@ -30,7 +30,9 @@ test.describe('A workout outside the program («Записать трениро�
     const t = today();
     await createProgram(user.token, { name: 'Прога', weeks: 2, startDate: weekStart(t), days: { [weekdayIdx(t)]: [{ name: 'Приседания со штангой', sets: 2, reps: '5', kg: '60' }] } });
     await open(page, 'log');
-    await expect(page.getByRole('link', { name: 'Записать тренировку' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '+ Записать тренировку' })).toBeVisible();
+    await open(page, 'week');
+    await expect(page.getByRole('link', { name: '+ Записать тренировку' })).toBeVisible();
     await open(page, 'sport');
     await page.getByRole('link', { name: /Записать тренировку/ }).click();
     await expect(page.getByRole('button', { name: 'Следующий день' })).toBeDisabled(); // not in the future
@@ -38,7 +40,14 @@ test.describe('A workout outside the program («Записать трениро�
     const min = page.getByLabel('Длительность, мин');
     await expect(min).toHaveValue('60');
     // the ruler: dragged 20 minutes on; a typed number stays exact
-    await page.locator('.ruler > div').evaluate((el) => { el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); el.scrollLeft += 4 * 14; });
+    const ruler = page.locator('.ruler > div');
+    await ruler.scrollIntoViewIfNeeded();
+    const rb = (await ruler.boundingBox())!;
+    await page.mouse.move(rb.x + 200, rb.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(rb.x + 200 - 4 * 14, rb.y + 20, { steps: 8 });
+    await page.waitForTimeout(100); // held still: no throw
+    await page.mouse.up();
     await expect(min).toHaveValue('80');
     await min.fill('37');
     await page.waitForTimeout(400);
@@ -86,7 +95,7 @@ test.describe('A workout outside the program («Записать трениро�
     const d = addDays(t, t.endsWith('-01') ? 0 : -1);
     await open(page, 'calendar');
     await page.getByRole('button', { name: String(Number(d.slice(8))), exact: true }).click();
-    await page.getByRole('link', { name: 'Записать тренировку', exact: true }).click();
+    await page.getByRole('link', { name: '+ Записать тренировку', exact: true }).click();
     // the date opens a month: another day and back to the picked one
     const date = page.getByRole('button', { name: /Выбрать в календаре/ });
     await date.click();

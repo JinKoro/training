@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useApp } from '../app-context';
 import { api } from '../lib/api';
 import { addDays, dayMonth, diffDays, fromDay, isDayStr, MONTH_NOM, plural, toDay, today, WD_CAP, WD_SHORT, weekStart } from '../lib/dates';
@@ -54,7 +54,30 @@ function Duration({ value, onChange }: { value: number; onChange: (v: number) =>
     if (!dragging.current && ref.current) ref.current.scrollLeft = (Math.min(value, MAX_MIN) / STEP) * TICK;
   }, [value]);
   const set = (v: number) => { dragging.current = false; onChange(Math.max(0, Math.min(MAX_MIN, v))); };
-  const grab = () => { dragging.current = true; };
+  // The drag is done by hand, not by the browser's own scrolling: that one doesn't move under a mouse, nor under a finger in some web views.
+  const drag = useRef<{ id: number; x: number; from: number; lastX: number; lastT: number; v: number } | null>(null);
+  const down = (e: PointerEvent<HTMLDivElement>) => {
+    if (drag.current || e.button > 0) return;
+    dragging.current = true;
+    const el = e.currentTarget;
+    el.scrollTo({ left: el.scrollLeft }); // stops the glide of the last throw
+    try { el.setPointerCapture(e.pointerId); } catch { /* the pointer is already up */ }
+    drag.current = { id: e.pointerId, x: e.clientX, from: el.scrollLeft, lastX: e.clientX, lastT: e.timeStamp, v: 0 };
+  };
+  const move = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    const dt = e.timeStamp - d.lastT;
+    if (dt > 0) { d.v = (d.lastX - e.clientX) / dt; d.lastX = e.clientX; d.lastT = e.timeStamp; }
+    e.currentTarget.scrollLeft = d.from + d.x - e.clientX;
+  };
+  const up = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    drag.current = null;
+    const el = e.currentTarget, throwPx = e.timeStamp - d.lastT < 60 && Math.abs(d.v) > 0.3 ? d.v * 160 : 0;
+    el.scrollTo({ left: Math.round((el.scrollLeft + throwPx) / TICK) * TICK, behavior: 'smooth' }); // onto a mark
+  };
   return (
     <div className="card col" style={{ gap: 12, padding: '14px 0 8px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0 16px' }}>
@@ -66,7 +89,7 @@ function Duration({ value, onChange }: { value: number; onChange: (v: number) =>
         <button className="btn sec" aria-label="Больше на 5 минут" style={{ width: 48, height: 48, borderRadius: 16, padding: 0, fontSize: 22 }} onClick={() => set((Math.floor(value / STEP) + 1) * STEP)}>+</button>
       </div>
       <div className="ruler" aria-hidden="true">
-        <div ref={ref} onTouchStart={grab} onPointerDown={grab} onWheel={grab}
+        <div ref={ref} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
           onScroll={(e) => {
             if (!dragging.current) return;
             const v = Math.max(0, Math.min(MAX_MIN, Math.round(e.currentTarget.scrollLeft / TICK) * STEP));
@@ -243,5 +266,5 @@ export function FreeStart() {
 /** A quiet «+ Записать другую тренировку» under a day's workouts (a plain rest day has the button in its own card). */
 export function FreeAdd({ date, from }: { date: string; from: string }) {
   if (date > today()) return null;
-  return <a className="link" href={`#/free/new/${date}/${from}`} style={{ alignSelf: 'center', fontSize: 15 }}>+ Записать другую тренировку</a>;
+  return <a className="btn small ghost" href={`#/free/new/${date}/${from}`} style={{ alignSelf: 'stretch' }}>+ Записать тренировку</a>;
 }

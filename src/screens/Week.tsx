@@ -256,7 +256,7 @@ export function WorkoutCard({ d, calendar, canTrain, from = 'calendar', move }: 
       return (
         <div className="card col a-in" style={{ gap: 12 }}>
           <div className="row">{icon}<div className="grow"><b>{d.free.length ? 'По программе отдых' : 'День отдыха'}</b><div className="sub">{d.free.length ? 'тренировки по программе нет' : 'тренировки нет'}</div></div></div>
-          {d.date <= t && !d.free.length ? <a className="btn small sec" style={{ alignSelf: 'stretch' }} href={`#/free/new/${d.date}/${from}`}>Записать тренировку</a> : null}
+          {d.date <= t && !d.free.length ? <a className="btn small ghost" style={{ alignSelf: 'stretch' }} href={`#/free/new/${d.date}/${from}`}>+ Записать тренировку</a> : null}
           {here ? <button className="btn small sec" aria-expanded={pick === 'here'} onClick={() => setPick(pick === 'here' ? null : 'here')}>Перенести сюда тренировку</button> : null}
           {here && pick === 'here' ? (
             <div className="col a-in" style={{ gap: 8, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
@@ -375,12 +375,12 @@ function DayPanel({ d, onToday, canTrain, move }: { d: DayInfo; onToday: () => v
           <div className="display ell" style={{ fontSize: 17 }}>{d.isToday ? `Сегодня, ${dayMonth(d.date)}` : `${WD_CAP[diffDays(d.date, weekStart(d.date))]}, ${dayMonth(d.date)}`}</div>
           <div className="muted" style={{ fontSize: 14, fontWeight: 700 }}>{d.isTraining ? 'День тренировки' : 'День отдыха'}</div>
         </div>
-        {!d.isToday ? <button onClick={onToday} style={{ flex: 'none', border: '1px solid var(--track)', color: 'var(--acc)', borderRadius: 999, padding: '6px 12px', fontWeight: 800, fontSize: 14 }}>К сегодня</button> : null}
+        {!d.isToday ? <button onClick={onToday} style={{ flex: 'none', border: '1.5px solid color-mix(in srgb, var(--acc) 45%, transparent)', background: 'var(--card)', color: 'var(--acc)', borderRadius: 999, padding: '6px 12px', fontWeight: 800, fontSize: 14 }}>К сегодня</button> : null}
       </div>
       <a href={`#/food/${d.date}`} style={{ display: 'block' }}><FoodCard d={d} /></a>
       <WorkoutCard key={d.date} d={d} canTrain={canTrain} calendar from="week" move={move} />
       {d.free.map((w) => <FreeCard key={w.id} w={w} from="week" />)}
-      {d.isTraining || canTrain ? <FreeAdd date={d.date} from="week" /> : null}
+      {d.isTraining || canTrain || d.free.length ? <FreeAdd date={d.date} from="week" /> : null}
     </>
   );
 }

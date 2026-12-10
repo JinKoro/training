@@ -158,7 +158,7 @@ export function FoodScreen({ date }: { date?: string }) {
       </div>
       <div className="between" style={{ gap: 8, minHeight: 36 }}>
         <h1 className="display a-h ell" style={{ fontSize: 17, minWidth: 0 }}>{dayTitle}</h1>
-        {rel !== 0 ? <a href={`#/food/${t}`} style={{ flex: 'none', border: '1px solid var(--track)', color: 'var(--acc)', borderRadius: 999, padding: '6px 12px', fontWeight: 800, fontSize: 14 }}>К сегодня</a> : null}
+        {rel !== 0 ? <a href={`#/food/${t}`} style={{ flex: 'none', border: '1.5px solid color-mix(in srgb, var(--acc) 45%, transparent)', background: 'var(--card)', color: 'var(--acc)', borderRadius: 999, padding: '6px 12px', fontWeight: 800, fontSize: 14 }}>К сегодня</a> : null}
       </div>
       {nn ? <NoNormCard /> : null}
       <div className="card row a-in" style={{ borderRadius: 22, padding: 14, gap: 16 }}>

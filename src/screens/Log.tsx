@@ -71,6 +71,7 @@ function WorkoutList() {
   return (
     <>
       <div className="col" style={{ gap: 18 }}>
+        <a className="btn small ghost" href={`#/free/new/${t}/log`}>+ Записать тренировку</a>
         {q.error ? <ErrorBox error={q.error} retry={q.reload} /> : !groups ? <Skeleton n={4} /> : !groups.length ? <div className="empty">Здесь появятся прошедшие тренировки</div> : groups.map((g, gi) => {
           // «N из M»: sessions of the program; workouts outside it are not part of the plan
           const prog = g.rows.filter((r) => r.kind === 'missed' || !r.w.free);
@@ -117,7 +118,7 @@ function WorkoutList() {
             </div>
           );
         })}
-        {groups && hasMore ? <button className="btn small outline" style={{ color: 'var(--acc)' }} onClick={() => setWeeks((w) => w + 2)}>Показать ещё 2 недели</button> : null}
+        {groups && hasMore ? <button className="btn small ghost" onClick={() => setWeeks((w) => w + 2)}>Показать ещё 2 недели</button> : null}
       </div>
     </>
   );
