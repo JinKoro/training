@@ -21,25 +21,21 @@ export function LevelTag({ level, big }: { level: Level; big?: boolean }) {
   );
 }
 
-/** «Готовые программы» in Спорт: the programs for the account's sex. */
-export function TemplatesBlock() {
+/** The ready-made programs for the account's sex. */
+export function TemplatesList() {
   const { me } = useApp();
-  const list = templatesFor(me.profile.sex);
   return (
-    <>
-      <span className="label">Готовые программы</span>
-      <div className="list a-in">
-        {list.map((t) => (
-          <a key={t.id} href={`#/template/${t.id}`}>
-            <div className="grow">
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><b>{t.name}</b><LevelTag level={t.level} /></span>
-              <div className="sub">{weeksText(t.weeks)} · {timesPerWeek(t.days.length)}</div>
-            </div>
-            <span className="muted">›</span>
-          </a>
-        ))}
-      </div>
-    </>
+    <div className="list a-in">
+      {templatesFor(me.profile.sex).map((t) => (
+        <a key={t.id} href={`#/template/${t.id}`}>
+          <div className="grow">
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><b>{t.name}</b><LevelTag level={t.level} /></span>
+            <div className="sub">{weeksText(t.weeks)} · {timesPerWeek(t.days.length)}</div>
+          </div>
+          <span className="muted">›</span>
+        </a>
+      ))}
+    </div>
   );
 }
 
@@ -49,7 +45,7 @@ export function TemplateScreen({ id }: { id: string }) {
   const { wide } = useApp();
   const t = templateById(id);
   const [wk, setWk] = useState(1);
-  if (!t) return <Screen className="modal"><a className="link" href="#/sport">‹ Спорт</a><div className="empty">Программа не найдена</div></Screen>;
+  if (!t) return <Screen className="modal"><a className="link" href="#/programs">‹ Готовые программы</a><div className="empty">Программа не найдена</div></Screen>;
   const b = blockOf(t, wk);
   const info = (
     <div className="col" style={{ gap: 14, minWidth: 0 }}>
@@ -112,7 +108,7 @@ export function TemplateScreen({ id }: { id: string }) {
   );
   return (
     <Screen className="modal">
-      <a className="link" href="#/sport">‹ Спорт</a>
+      <a className="link" href="#/programs">‹ Готовые программы</a>
       {wide ? <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.3fr)', gap: 28, alignItems: 'start' }}>{info}{weeks}</div> : <>{info}{weeks}</>}
       {!wide ? <div className="fixed-bottom"><button className="btn big blue" onClick={() => go('template', t.id, 'start')}>Начать программу</button></div> : null}
     </Screen>
@@ -139,7 +135,7 @@ export function TemplateStartScreen({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const byName = useMemo(() => new Map(exercises.filter((e) => !e.own).map((e) => [e.name.toLowerCase(), e])), [exercises]);
   const current: Program | undefined = programs.find((p) => p.active && !programProgress(p).finished);
-  if (!t) return <Screen className="modal"><a className="link" href="#/sport">‹ Спорт</a><div className="empty">Программа не найдена</div></Screen>;
+  if (!t) return <Screen className="modal"><a className="link" href="#/programs">‹ Готовые программы</a><div className="empty">Программа не найдена</div></Screen>;
   const need = t.days.length, ok = days.length === need;
   const first = ok ? firstDay(days) : null;
   const scheme1 = t.blocks[0].scheme[t.level], reps1 = Number(scheme1.split('×')[1].split('–').pop());

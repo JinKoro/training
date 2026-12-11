@@ -63,6 +63,7 @@ test.describe('Desktop layout (1440×900)', () => {
     await page.locator('a', { hasText: 'ИДЁТ СЕЙЧАС' }).click();
     await expect(page.getByText('Изменить программу')).toBeVisible();
     await page.getByRole('link', { name: 'Отмена' }).click();
+    await page.getByRole('link', { name: /Мои программы \d/ }).click();
     await page.getByRole('link', { name: '+ Программа' }).click();
     await page.getByLabel('Название').fill('Вторая');
     await page.getByRole('button', { name: '+ Упражнение' }).click();
@@ -72,10 +73,11 @@ test.describe('Desktop layout (1440×900)', () => {
     await expect(toast(page)).toHaveText('Программа создана');
     await expect(page).toHaveURL(/#\/sport$/);
     await expect(page.locator('a', { hasText: 'ИДЁТ СЕЙЧАС' })).toContainText('Вторая');
+    await page.getByRole('link', { name: /Мои программы \d/ }).click();
     await page.locator('.list a', { hasText: 'Вторая' }).click();
     await page.getByRole('button', { name: 'Удалить программу' }).click();
     await sheet(page, 'Удаление программы').getByRole('button', { name: 'Удалить' }).click();
-    await expect(page).toHaveURL(/#\/sport$/);
+    await expect(page).toHaveURL(/#\/programs\/mine$/);
     await expect(page.locator('.list a', { hasText: 'Вторая' })).toHaveCount(0);
   });
 

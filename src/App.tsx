@@ -17,7 +17,7 @@ import { WorkoutFlow } from './screens/WorkoutFlow';
 import { SummaryScreen } from './screens/Summary';
 import { FreeNewScreen } from './screens/FreeWorkout';
 import { WorkoutEditScreen, WorkoutsScreen } from './screens/WorkoutEdit';
-import { SportScreen, ProgramScreen } from './screens/Sport';
+import { SportScreen, ProgramScreen, ProgramsScreen } from './screens/Sport';
 import { TemplateScreen, TemplateStartScreen } from './screens/Templates';
 import { ProgramEditorScreen } from './screens/ProgramEditor';
 import { ExerciseFormScreen, LibraryScreen } from './screens/Exercises';
@@ -107,7 +107,7 @@ function navFor(r: string[]): { tab: string | null; side: string; bar: boolean }
   if (s === 'calendar') return { tab: 'week', side: 'calendar', bar: true };
   if (s === 'food-calendar') return { tab: 'food', side: 'food', bar: true };
   if (s === 'week-macros') return { tab: 'week', side: 'week', bar: false };
-  if (s === 'sport') return { tab: 'plan', side: 'plan', bar: true };
+  if (s === 'sport' || s === 'programs') return { tab: 'plan', side: 'plan', bar: true };
   if (s === 'program') return { tab: 'plan', side: 'plan', bar: r[1] !== 'new' && r[2] !== 'edit' };
   if (s === 'template') return { tab: 'plan', side: 'plan', bar: false };
   if (s === 'exercises') return { tab: 'plan', side: 'library', bar: true };
@@ -162,6 +162,7 @@ function Routes({ r }: { r: string[] }) {
     case 'free': return b === 'new' ? <FreeNewScreen date={c} back={d} /> : <SummaryScreen id={Number(b)} back={c} />;
     case 'workouts': return <WorkoutsScreen selected={Number(b) || null} />;
     case 'sport': return <SportScreen />;
+    case 'programs': return <ProgramsScreen mine={b === 'mine'} />;
     case 'program':
       if (b === 'new') return <ProgramEditorScreen mode="new" />;
       if (c === 'edit') return <ProgramEditorScreen mode="edit" id={Number(b)} week={Number(d) || undefined} />;

@@ -102,9 +102,10 @@ test.describe('Own program editor', () => {
     await expect(page.locator('.card', { hasText: WD_CAP[wd] })).toContainText('Пусто');
 
     // Спорт lists it as current and under «Мои программы»
+    await page.getByRole('link', { name: '‹ Мои программы' }).click();
+    await expect(page.locator('.list a', { hasText: 'Мой сплит' })).toContainText('3 недели · 2 раза в неделю');
     await page.getByRole('link', { name: '‹ Спорт' }).click();
     await expect(page.locator('a', { hasText: 'ИДЁТ СЕЙЧАС' })).toContainText('Мой сплит');
-    await expect(page.locator('.list a', { hasText: 'Мой сплит' })).toContainText('3 недели · 2 раза в неделю');
   });
 
   test('edit and delete from the program menu', async ({ authed: page, user }) => {
@@ -132,9 +133,11 @@ test.describe('Own program editor', () => {
     const del = sheet(page, 'Удаление программы');
     await expect(del).toContainText('Удалить программу «Новое имя»?');
     await del.getByRole('button', { name: 'Удалить' }).click();
-    await expect(page).toHaveURL(/#\/sport$/);
-    await expect(page.getByText('Нет активной программы')).toBeVisible();
+    await expect(page).toHaveURL(/#\/programs\/mine$/);
+    await expect(page.getByText('Своих программ пока нет')).toBeVisible();
     await expect(page.locator('.list a', { hasText: 'Новое имя' })).toHaveCount(0);
+    await page.getByRole('link', { name: '‹ Спорт' }).click();
+    await expect(page.getByText('Нет активной программы')).toBeVisible();
   });
 
   test('an own exercise is made right from «+ Упражнение»: it lands in the day, saved with the program and in «Мои упражнения»', async ({ authed: page, user }) => {
@@ -202,6 +205,7 @@ test.describe('Own program editor', () => {
     await expect(page.locator('.card', { hasText: 'Понедельник' })).toContainText('1 упр.');
     await expect(page.locator('.card', { hasText: 'Пятница' })).toHaveCount(0);
     await tab(page, 'Спорт').click();
+    await page.getByRole('link', { name: /Мои программы \d/ }).click();
     await expect(page.locator('.list a', { hasText: 'Чистка' })).toContainText('1 раз в неделю');
   });
 

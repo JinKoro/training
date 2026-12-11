@@ -45,7 +45,7 @@ const vKg = (s: string) => s.trim() === '' || /^\d{1,4}([.,]\d{1,2})?(\s*\/\s*\d
 export function ProgramEditorScreen({ mode, id, week }: { mode: 'new' | 'edit'; id?: number; week?: number }) {
   const { programs } = useApp();
   const p = mode === 'edit' ? programs.find((x) => x.id === id) : undefined;
-  if (mode === 'edit' && !p) return <Screen className="modal"><a className="link" href="#/sport">‹ Спорт</a><div className="empty">Программа не найдена</div></Screen>;
+  if (mode === 'edit' && !p) return <Screen className="modal"><a className="link" href="#/programs/mine">‹ Мои программы</a><div className="empty">Программа не найдена</div></Screen>;
   // Keyed by updatedAt too: weights calibrated after a workout arrive in a reload, and the editor must show them.
   return <Editor key={p ? `${p.id}-${p.updatedAt}` : 'new'} mode={mode} program={p} week={week} />;
 }
@@ -100,7 +100,7 @@ function Editor({ mode, program, week }: { mode: 'new' | 'edit'; program?: Progr
     return false;
   }, [plan, weeks, act]);
   const canSave = act.length > 0 && !invalidRows && !busy;
-  const backHref = wide ? '#/sport' : mode === 'new' ? '#/sport' : `#/program/${program!.id}`;
+  const backHref = wide || mode === 'new' ? '#/programs/mine' : `#/program/${program!.id}`;
 
   const defaultsFor = (ex: Exercise): Row => {
     const exerciseId = ex.id;
@@ -134,7 +134,7 @@ function Editor({ mode, program, week }: { mode: 'new' | 'edit'; program?: Progr
       invalidate('/programs');
       toast(mode === 'new' ? 'Программа создана' : 'Сохранено');
       // editing returns to where it was opened (the program, a day of training); a new program opens itself
-      if (mode === 'edit') back(...(wide ? ['sport'] : ['program', res.program.id])); else if (wide) go('sport'); else go('program', res.program.id);
+      if (mode === 'edit') back(...(wide ? ['programs', 'mine'] : ['program', res.program.id])); else if (wide) go('sport'); else go('program', res.program.id);
     } catch (e) { toast(errText(e)); setBusy(false); }
   };
 

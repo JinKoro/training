@@ -9,8 +9,8 @@ import type { Program, Workout } from '../lib/types';
 import { ExerciseArt } from '../art';
 import { MoreButton, Screen, Sheet, errText, menuRow, toast } from '../ui';
 import { TodayWorkout } from './Week';
-import { LevelTag, TemplatesBlock } from './Templates';
-import type { Level } from '../lib/templates';
+import { LevelTag, TemplatesList } from './Templates';
+import { templatesFor, type Level } from '../lib/templates';
 import { barHeights, deloads, loadNote, weekLoads } from '../lib/load';
 import { ProgramResults } from './Progress';
 
@@ -18,15 +18,49 @@ export function programSubtitle(p: Program) {
   return `${weeksText(p.weeks)} · ${timesPerWeek(p.weekdays.length)}`;
 }
 
+/** Where a program opens: on desktop straight in the editor. */
+const programHref = (wide: boolean) => (p: Program) => (wide ? `#/program/${p.id}/edit` : `#/program/${p.id}`);
+
+/** «Библиотека» (ready-made programs) or «Мои программы», opened from Спорт. */
+export function ProgramsScreen({ mine }: { mine: boolean }) {
+  const { programs, wide } = useApp();
+  const progHref = programHref(wide);
+  const title = mine ? 'Мои программы' : 'Готовые программы';
+  return (
+    <Screen title={wide ? title : undefined}>
+      <a className="link" href="#/sport">‹ Спорт</a>
+      {!wide ? <h1 className="display a-h" style={{ fontSize: 26 }}>{title}</h1> : null}
+      <div className="col" style={{ gap: 14, width: '100%', maxWidth: wide ? 640 : undefined }}>
+        {mine ? (
+          <>
+            <div className="list a-in">
+              <a href="#/program/new" style={{ color: 'var(--acc)', fontWeight: 800 }}>+ Программа</a>
+              {programs.map((p) => (
+                <a key={p.id} href={progHref(p)}>
+                  <div className="grow">
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><b>{p.name}</b>{p.level != null ? <LevelTag level={p.level as Level} /> : null}</span>
+                    <div className="sub">{programSubtitle(p)}</div>
+                  </div><span className="muted">›</span>
+                </a>
+              ))}
+            </div>
+            {!programs.length ? <div className="empty">Своих программ пока нет</div> : null}
+          </>
+        ) : <TemplatesList />}
+      </div>
+    </Screen>
+  );
+}
+
 export function SportScreen() {
-  const { programs, exercises, wide } = useApp();
+  const { me, programs, exercises, wide } = useApp();
   const current = programs.find((p) => p.active && !programProgress(p).finished);
   // Progress = program days actually trained (a deleted workout no longer counts).
   const wq = useQuery<{ workouts: Workout[] }>(current ? `/workouts?from=${current.startDate}&to=${programEnd(current)}` : '/workouts?from=2000-01-01&to=2000-01-01');
   const donePct = current ? programDonePct(current, wq.data?.workouts ?? []) : 0;
   const base = exercises.filter((e) => !e.own).length;
   const own = exercises.filter((e) => e.own).length;
-  const progHref = (p: Program) => (wide ? `#/program/${p.id}/edit` : `#/program/${p.id}`);
+  const progHref = programHref(wide);
 
   const currentCard = current ? (() => {
     const pr = { pct: donePct };
@@ -70,33 +104,32 @@ export function SportScreen() {
     </>
   );
 
-  const programsBlock = programs.length ? (
+  const ready = templatesFor(me.profile.sex).length;
+  const programsBlock = (
     <>
-      <span className="label">Мои программы</span>
+      <span className="label">Программы</span>
       <div className="list a-in">
-        <a href="#/program/new" style={{ color: 'var(--acc)', fontWeight: 800 }}>+ Программа</a>
-        {programs.map((p) => (
-          <a key={p.id} href={progHref(p)}>
-            <div className="grow">
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}><b>{p.name}</b>{p.level != null ? <LevelTag level={p.level as Level} /> : null}</span>
-              <div className="sub">{programSubtitle(p)}</div>
-            </div><span className="muted">›</span>
-          </a>
-        ))}
+        <a href="#/programs">
+          <ExerciseArt kind="squat" size={wide ? 48 : 44} />
+          <div className="grow"><b>Библиотека</b><div className="sub">{ready} {plural(ready, ['готовая программа', 'готовые программы', 'готовых программ'])}</div></div><span className="muted">›</span>
+        </a>
+        <a href="#/programs/mine">
+          <ExerciseArt kind="rdl" size={wide ? 48 : 44} />
+          <div className="grow"><b>Мои программы</b><div className="sub">{programs.length ? `${programs.length} ${plural(programs.length, ['программа', 'программы', 'программ'])}` : 'Пока нет'}</div></div><span className="muted">›</span>
+        </a>
       </div>
     </>
-  ) : null;
-  const readyBlock = <TemplatesBlock />;
+  );
 
   return (
     <Screen title="Спорт">
       {!wide ? <h1 className="h1 a-h">Спорт</h1> : null}
       {wide ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 20, alignItems: 'start' }}>
-          <div className="col" style={{ gap: 14 }}><TodayWorkout>{currentCard}</TodayWorkout>{programsBlock}{readyBlock}</div>
+          <div className="col" style={{ gap: 14 }}><TodayWorkout>{currentCard}</TodayWorkout>{programsBlock}</div>
           <div className="col" style={{ gap: 14 }}>{exercisesBlock}</div>
         </div>
-      ) : <><TodayWorkout>{currentCard}</TodayWorkout>{exercisesBlock}{programsBlock}{readyBlock}</>}
+      ) : <><TodayWorkout>{currentCard}</TodayWorkout>{programsBlock}{exercisesBlock}</>}
     </Screen>
   );
 }
@@ -144,12 +177,12 @@ export function ProgramScreen({ id, week: atWeek }: { id: number; week?: number 
   const [view, setView] = useState<'plan' | 'results'>(() => (lastView?.id === id ? lastView.view : 'plan'));
   const pickView = (v: 'plan' | 'results') => { lastView = { id, view: v }; setView(v); };
   useEffect(() => { if (wide && p) go('program', p.id, 'edit', ...(atWeek ? [atWeek] : [])); }, [wide, p, atWeek]);
-  if (!p || !pr) return <Screen className="modal"><a className="link" href="#/sport">‹ Спорт</a><div className="empty">Программа не найдена</div></Screen>;
+  if (!p || !pr) return <Screen className="modal"><a className="link" href="#/programs/mine">‹ Мои программы</a><div className="empty">Программа не найдена</div></Screen>;
   const cur = pr.finished ? p.weeks + 1 : pr.started ? pr.currentWeek : 0;
   const week = p.plan[String(sel)] ?? {};
   return (
     <Screen className="modal">
-      <div className="between"><a className="link" href="#/sport">‹ Спорт</a><MoreButton onClick={() => setMenu(true)} /></div>
+      <div className="between"><a className="link" href="#/programs/mine">‹ Мои программы</a><MoreButton onClick={() => setMenu(true)} /></div>
       <h1 className="display a-h" style={{ fontSize: 26 }}>{p.name}</h1>
       {p.level != null ? <span style={{ alignSelf: 'flex-start' }}><LevelTag level={p.level as Level} big /></span> : null}
       <div className="seg" role="tablist" aria-label="Программа">
@@ -219,7 +252,7 @@ export function DeleteProgram({ p, open, onClose }: { p: Program; open: boolean;
       <span className="muted">Сделанные тренировки и журнал сохранятся.</span>
       <button className="btn" style={{ background: 'var(--warn)', color: '#fff' }} disabled={busy} onClick={async () => {
         setBusy(true);
-        try { await api('DELETE', `/programs/${p.id}`); invalidate('/programs'); go('sport'); } catch (e) { toast(errText(e)); setBusy(false); }
+        try { await api('DELETE', `/programs/${p.id}`); invalidate('/programs'); go('programs', 'mine'); } catch (e) { toast(errText(e)); setBusy(false); }
       }}>Удалить</button>
       <button className="btn outline" onClick={onClose}>Отмена</button>
     </Sheet>

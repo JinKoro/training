@@ -118,6 +118,7 @@ test.describe('Registration wizard', () => {
     await expect(page.getByRole('link', { name: /День отдыха/ })).toContainText(`${fmt(kcal(norms.rest))} ккал`);
     // a woman sees the women's ready-made programs
     await tab(page, 'Спорт').click();
+    await page.getByRole('link', { name: /готовые программы/ }).click();
     await expect(page.getByRole('link', { name: /Fullbody/ })).toHaveCount(3);
   });
 

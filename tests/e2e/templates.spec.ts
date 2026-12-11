@@ -9,7 +9,8 @@ test.describe('Ready-made programs', () => {
     const m = await registerUser({ sex: 'm' });
     await login(page, m.token);
     await open(page, 'sport');
-    await expect(page.getByText('Готовые программы')).toBeVisible();
+    await page.getByRole('link', { name: 'Библиотека 3 готовые программы' }).click();
+    await expect(page.getByRole('heading', { name: 'Готовые программы' })).toBeVisible();
     const list = page.locator('.list', { has: page.locator('a[href^="#/template/"]') });
     await expect(list.locator('a')).toHaveCount(3);
     await expect(list.locator('a').nth(0)).toContainText('Fullbody');
@@ -25,14 +26,14 @@ test.describe('Ready-made programs', () => {
     // a sex change changes the formula: the recalculation is offered
     await page.getByRole('button', { name: 'Не сейчас' }).click();
     await expect(page).toHaveURL(/#\/profile\/body$/);
-    await open(page, 'sport');
+    await open(page, 'programs');
     await expect(list.locator('a')).toHaveCount(3);
     await expect(list.locator('a').nth(0)).toContainText('Fullbody');
     await expect(list.locator('a').nth(0)).toContainText('12 недель');
   });
 
   test('template screen shows the blocks and the weeks', async ({ authed: page }) => {
-    await open(page, 'sport');
+    await open(page, 'programs');
     await page.locator('a[href="#/template/m1"]').click();
     await expect(page.getByRole('heading', { name: 'Fullbody' })).toBeVisible();
     await expect(page.getByText('любитель').first()).toBeVisible();
@@ -102,12 +103,14 @@ test.describe('Ready-made programs', () => {
     const current = page.locator('a', { hasText: 'ИДЁТ СЕЙЧАС' });
     await expect(current).toContainText('Fullbody');
     await expect(current).toContainText('новичок');
+    // today is a training day of the new program
+    await expect(page.locator('.card', { hasText: 'Начать' }).first()).toBeVisible();
+    await page.getByRole('link', { name: 'Мои программы 2 программы' }).click();
+    await expect(page.getByRole('heading', { name: 'Мои программы' })).toBeVisible();
     const mine = page.locator('.list', { hasText: '+ Программа' });
     await expect(mine.locator('a', { hasText: 'Fullbody' })).toContainText('новичок');
     await expect(mine.locator('a', { hasText: 'Fullbody' })).toContainText('13 недель · 3 раза в неделю');
     await expect(mine.locator('a', { hasText: 'Моя старая' })).toBeVisible();
-    // today is a training day of the new program
-    await expect(page.locator('.card', { hasText: 'Начать' }).first()).toBeVisible();
 
     // the copy: level tag on its screen, weights in the editor
     await mine.locator('a', { hasText: 'Fullbody' }).click();
