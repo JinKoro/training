@@ -5,7 +5,8 @@ const TODAY = todayUtc();
 let a: Client; let b: Client; let prod: any;
 beforeAll(async () => {
   a = await newUser({}, TODAY); b = await newUser({}, TODAY);
-  prod = await ownProduct(a, { name: 'Курица тест', protein: 20, fat: 10, carbs: 0, kcal: 200 });
+  // With a barcode: other users log it too (one without a barcode only its author sees).
+  prod = await ownProduct(a, { name: 'Курица тест', protein: 20, fat: 10, carbs: 0, kcal: 200, barcode: `0${String(Date.now()).slice(-12)}` });
 });
 const close = (x: number, y: number) => expect(Math.abs(x - y)).toBeLessThan(1e-6);
 

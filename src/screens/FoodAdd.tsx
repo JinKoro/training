@@ -597,6 +597,8 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
   const [source, setSource] = useState<string | null>(null);
   const [ocr, setOcr] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const galleryRef = useRef<HTMLInputElement>(null); // a photo taken earlier: no capture → the phone offers its gallery
+  const { me } = useApp();
   // Category follows the name until the user picks one by hand.
   const [picked, setPicked] = useState<string | null>(edit && SUB_INFO[edit.icon] ? edit.icon : null);
   // Nothing matched → «Другое» (once there is a name).
@@ -689,6 +691,8 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
             <span style={{ height: 20, padding: '0 7px', borderRadius: 6, background: 'var(--acc)', color: 'var(--onAcc)', fontSize: 11, fontWeight: 800, letterSpacing: '.04em', display: 'inline-flex', alignItems: 'center' }}>AI</span>
           </button>
           <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={onPhoto} style={{ display: 'none' }} />
+          <input ref={galleryRef} type="file" accept="image/*" onChange={onPhoto} style={{ display: 'none' }} data-testid="label-gallery" />
+          <button type="button" className="link" disabled={ocr !== null} onClick={() => galleryRef.current?.click()} style={{ alignSelf: 'center', fontSize: 15 }}>Выбрать фото из галереи</button>
           {source ? <span className="muted" style={{ fontSize: 14 }}>{source}</span> : null}
         </>
       ) : null}
@@ -733,7 +737,9 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
         {box('fat', 'Жиры, г', 'var(--warn)')}
         {box('c', 'Углеводы, г', 'var(--good)')}
       </div>
-      {!edit ? <span className="muted" style={{ fontSize: 14 }}>Продукт попадёт в общую библиотеку и будет находиться через поиск.</span> : null}
+      {!edit ? <span className="muted" style={{ fontSize: 14 }}>{f.barcode.trim() || me.user.role === 'admin'
+        ? 'Продукт попадёт в общую библиотеку и будет находиться через поиск.'
+        : 'Без штрихкода продукт будет только вашим: другие его не увидят.'}</span> : null}
       <button className={compact ? 'btn small' : 'btn big'} disabled={!valid || busy} onClick={save}>{edit ? 'Сохранить' : compact ? 'Сохранить в библиотеку' : 'Сохранить и выбрать вес'}</button>
     </div>
   );

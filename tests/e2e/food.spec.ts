@@ -114,6 +114,10 @@ test.describe('Food diary', () => {
     await expect(page.getByText('Такой штрихкод уже есть')).toBeVisible();
     await expect(page.getByRole('button', { name: /Чужой продукт/ })).toBeVisible();
     await page.getByLabel('Штрихкод').fill('');
+    await expect(page.getByText('Без штрихкода продукт будет только вашим: другие его не увидят.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Выбрать фото из галереи' })).toBeVisible();
+    // the gallery input has no capture: the phone offers photos taken earlier, not only the camera
+    await expect(page.getByTestId('label-gallery')).not.toHaveAttribute('capture');
     await save.click();
 
     await expect(page.getByRole('heading', { name: 'Е2Е · Батончик тестовый' })).toBeVisible();

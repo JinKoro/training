@@ -22,7 +22,7 @@ describe('products: create', () => {
   });
 
   it('explicit icon and meals are kept; blank brand → null', async () => {
-    const r = await a.post('/products', { name: 'Штука', brand: '  ', protein: 1, fat: 1, carbs: 1, icon: 'nuts', meals: ['snack'] });
+    const r = await a.post('/products', { name: 'Штука', brand: '  ', protein: 1, fat: 1, carbs: 1, icon: 'nuts', meals: ['snack'], barcode: ean0() });
     expect(r.body.product).toMatchObject({ icon: 'nuts', brand: null, meals: ['snack'] });
     expect((await a.get(`/products/${r.body.product.id}`)).body.product.meals).toEqual(['snack']);
     expect((await b.get(`/products/${r.body.product.id}`)).body.product.meals).toEqual(['breakfast', 'lunch', 'dinner', 'snack']);
@@ -162,15 +162,16 @@ describe('products: edit / delete / meals', () => {
   // Questionable (privacy): the 409 names a dish of *another* user that uses the product.
   it("the 409 reveals another user's dish name", async () => {
     const p = await ownProduct(a);
-    await b.post('/dishes', { name: 'Секретное блюдо Б', cookedWeight: 100, ingredients: [{ productId: p.id, grams: 100 }] });
-    expect((await a.del(`/products/${p.id}`)).body.dish).toBe('Секретное блюдо Б');
+    const p2 = await ownProduct(a, { barcode: ean0() }); // b can only use a product of a's that has a barcode
+    await b.post('/dishes', { name: 'Секретное блюдо Б', cookedWeight: 100, ingredients: [{ productId: p2.id, grams: 100 }] });
+    expect((await a.del(`/products/${p2.id}`)).body.dish).toBe('Секретное блюдо Б');
   });
 
   it('an id reused after delete is not tied to the old meal tags / diary links', async () => {
     const p = await ownProduct(a, { meals: ['breakfast'] });
     await a.post('/diary', { date: '2026-05-06', meal: 'breakfast', itemType: 'product', itemId: p.id, grams: 50 });
     await a.del(`/products/${p.id}`);
-    const q = await ownProduct(b, { name: 'Новый на месте старого' });
+    const q = await ownProduct(b, { name: 'Новый на месте старого', barcode: ean0() });
     // whether or not SQLite reused the id, A must not see old tags on it, and A's entry must not point at it
     expect((await a.get(`/products/${q.id}`)).body.product.meals).toEqual(['breakfast', 'lunch', 'dinner', 'snack']);
     const entries = (await a.get('/diary?from=2026-05-06&to=2026-05-06')).body.entries;
@@ -203,10 +204,45 @@ describe('products: edit / delete / meals', () => {
   });
 });
 
+describe('products: without a barcode only the author sees them', () => {
+  it("someone else's product without a barcode: not in search, not by id, not in a dish, not in the diary", async () => {
+    const t = tag();
+    const p = await ownProduct(a, { name: `Бананы мини ${t}` });
+    const q = `бананы ${t}`;
+    expect(names(await a.get(`/products?q=${encodeURIComponent(q)}`))).toEqual([`Бананы мини ${t}`]);
+    expect(names(await b.get(`/products?q=${encodeURIComponent(q)}`))).toEqual([]);
+    expect((await a.get(`/products/${p.id}`)).status).toBe(200);
+    expect((await b.get(`/products/${p.id}`)).status).toBe(404);
+    expect((await b.post('/dishes', { name: 'Чужие бананы', cookedWeight: 100, ingredients: [{ productId: p.id, grams: 100 }] })).body.error).toBe('invalid_product');
+    expect((await b.post('/diary', { date: '2026-05-07', meal: 'lunch', itemType: 'product', itemId: p.id, grams: 100 })).status).toBe(404);
+    expect((await a.post('/diary', { date: '2026-05-07', meal: 'lunch', itemType: 'product', itemId: p.id, grams: 100 })).status).toBe(201);
+  });
+
+  it('adding a barcode shares it; removing the barcode makes it private again', async () => {
+    const t = tag();
+    const p = await ownProduct(a, { name: `Груши ${t}` });
+    const q = `груши ${t}`;
+    await a.put(`/products/${p.id}`, { barcode: ean0() });
+    expect(names(await b.get(`/products?q=${encodeURIComponent(q)}`))).toEqual([`Груши ${t}`]);
+    await a.put(`/products/${p.id}`, { barcode: '' });
+    expect(names(await b.get(`/products?q=${encodeURIComponent(q)}`))).toEqual([]);
+  });
+
+  it("an admin's product without a barcode goes into the shared library", async () => {
+    const adm = await newUser();
+    makeAdmin(adm.email);
+    const t = tag();
+    const p = await ownProduct(adm, { name: `Банан ${t}` });
+    expect(p).toMatchObject({ base: true, createdBy: null });
+    expect(names(await b.get(`/products?q=${encodeURIComponent(`банан ${t}`)}`))).toEqual([`Банан ${t}`]);
+    await adm.del(`/products/${p.id}`);
+  });
+});
+
 describe('products: search', () => {
   it('prefix of every word, any order, brand + name, case-insensitive', async () => {
     const t = tag();
-    await ownProduct(b, { name: `Творожок ${t}`, brand: 'Зюзябрик' });
+    await ownProduct(b, { name: `Творожок ${t}`, brand: 'Зюзябрик', barcode: ean0() });
     for (const q of [`зюзя твор ${t}`, `твор зюзябрик ${t}`, `ЗЮЗЯБРИК ${t}`, `${t}`]) {
       expect(names(await a.get(`/products?q=${encodeURIComponent(q)}`)), q).toContain(`Зюзябрик · Творожок ${t}`);
     }
@@ -232,12 +268,12 @@ describe('products: search', () => {
 
   it('at the same match the own products come before the library and before other people\'s', async () => {
     const t = tag();
-    await ownProduct(b, { name: `Пшёнка ${t} чужая` }); // someone else's
+    await ownProduct(b, { name: `Пшёнка ${t} чужая`, barcode: ean0() }); // someone else's
     await ownProduct(a, { name: `Пшёнка ${t} моя` });
     const list = names(await a.get(`/products?q=${encodeURIComponent(`пшенка ${t}`)}`));
     expect(list).toEqual([`Пшёнка ${t} моя`, `Пшёнка ${t} чужая`]);
     // a better match still wins: a name starting with the query before an own one that only contains it
-    await ownProduct(b, { name: `Кукурузка ${t}` });
+    await ownProduct(b, { name: `Кукурузка ${t}`, barcode: ean0() });
     await ownProduct(a, { name: `Каша кукурузка ${t}` });
     expect(names(await a.get(`/products?q=${encodeURIComponent(`кукурузка ${t}`)}`))[0]).toBe(`Кукурузка ${t}`);
   });

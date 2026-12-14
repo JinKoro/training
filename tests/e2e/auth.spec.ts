@@ -261,7 +261,7 @@ test.describe('Delete the account', () => {
     await open(page, 'profile');
     await page.getByRole('link', { name: /Удалить аккаунт/ }).click();
     await expect(page.getByText('Удалится навсегда')).toBeVisible();
-    await expect(page.getByText(/Продукты, которые вы добавили в общую библиотеку/)).toBeVisible();
+    await expect(page.getByText(/Продукты со штрихкодом, которые вы добавили в общую библиотеку/)).toBeVisible();
     const del = page.getByRole('button', { name: 'Удалить аккаунт навсегда' });
     await expect(del).toBeDisabled();
     await page.getByLabel('Пароль для подтверждения').fill('wrong-password');

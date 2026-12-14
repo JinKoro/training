@@ -321,6 +321,8 @@ function maskOf(list, field) {
 }
 /** Products joined with the current user's meal tags (column my_meals). */
 const PRODUCT_SELECT = 'SELECT p.*, pm.meals AS my_meals FROM products p LEFT JOIN product_meals pm ON pm.product_id = p.id AND pm.user_id = ?';
+/** Who sees a product: one with a barcode, and the shared library, everyone; one without a barcode only its author. Binds the user id once. */
+const VISIBLE = '(p.barcode IS NOT NULL OR p.created_by IS NULL OR p.created_by = ?)';
 
 /** Shown name = «brand · name»; `title` and `brand` are the parts (for editing). */
 const fullName = (r) => (r.brand ? `${r.brand} · ${r.name}` : r.name);
@@ -404,7 +406,7 @@ async function dishFrom(env, uid, body, selfId = null) {
   if (ings.length > 120) fail(400, 'invalid_array', 'ingredients');
   let tp = 0; let tf = 0; let tc = 0; let tk = 0;
   for (const i of ings) {
-    const p = await env.DB.prepare('SELECT * FROM products WHERE id = ?').bind(i.productId).first();
+    const p = await env.DB.prepare(`SELECT * FROM products p WHERE p.id = ? AND ${VISIBLE}`).bind(i.productId, uid).first();
     if (!p) fail(400, 'invalid_product', 'ingredients');
     const v = i.custom ?? p;
     tp += (v.protein * i.grams) / 100; tf += (v.fat * i.grams) / 100; tc += (v.carbs * i.grams) / 100; tk += (kcalOf(v) * i.grams) / 100;
@@ -420,7 +422,7 @@ const dishIngredientRows = (env, dishId, ings) => ings.map((i, k) => env.DB.prep
 
 async function itemFor(env, userId, type, id) {
   if (type === 'product') {
-    const r = await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.id = ?`).bind(userId, id).first();
+    const r = await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.id = ? AND ${VISIBLE}`).bind(userId, id, userId).first();
     if (!r) fail(404, 'not_found');
     return productOut(r);
   }
@@ -652,11 +654,14 @@ export async function handleApi(request, env, path) {
     if (seg.length === 1 && method === 'DELETE') {
       if (isDemo(env, user)) fail(403, 'demo_account');
       // Delete the account for good (the password confirms it, or Google when there is none). Everything of the user goes with it (ON DELETE CASCADE);
-      // products they added to the shared library stay, without the author (created_by → NULL).
+      // products they added with a barcode stay in the shared library, without the author (created_by → NULL);
+      // their own products without a barcode go (unless someone's dish still uses one: that one stays, also without the author).
       const body = await readJson(request);
       if (!user.password_hash) await confirmByGoogle(env, user, body);
       else if (!(await verifyPassword(String(body.password ?? ''), user))) fail(400, 'bad_password', 'password');
       await env.DB.batch([
+        env.DB.prepare('DELETE FROM dishes WHERE user_id = ?').bind(uid),
+        env.DB.prepare('DELETE FROM products WHERE created_by = ? AND barcode IS NULL AND id NOT IN (SELECT product_id FROM dish_ingredients)').bind(uid),
         env.DB.prepare('UPDATE products SET created_by = NULL WHERE created_by = ?').bind(uid),
         env.DB.prepare('DELETE FROM login_attempts WHERE key = ?').bind('e:' + user.email),
         env.DB.prepare('DELETE FROM users WHERE id = ?').bind(uid),
@@ -962,15 +967,15 @@ export async function handleApi(request, env, path) {
       }
       const q = (url.searchParams.get('q') ?? '').trim();
       const meal = url.searchParams.get('meal');
-      // Search covers everything, including products other people added.
+      // Search covers everything, including products other people added with a barcode (one without a barcode is its author's only).
       if (q) {
         // Full-text index (products_fts, migration 0016): every word of the query as a word prefix; enough candidates that one letter still finds names starting with it.
         const needle = q.toLowerCase().replace(/ё/g, 'е');
         const words = needle.split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 8);
         if (!words.length) return ok({ products: [] });
         const match = words.map((w) => `"${w.replace(/"/g, '')}"*`).join(' ');
-        const { results: hits } = await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.id IN (SELECT rowid FROM products_fts WHERE products_fts MATCH ? LIMIT 3000)
-          ORDER BY (p.source IS NOT NULL), p.name COLLATE NOCASE`).bind(uid, match).all();
+        const { results: hits } = await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.id IN (SELECT rowid FROM products_fts WHERE products_fts MATCH ? LIMIT 3000) AND ${VISIBLE}
+          ORDER BY (p.source IS NOT NULL), p.name COLLATE NOCASE`).bind(uid, match, uid).all();
         const norm = (r) => fullName(r).toLowerCase().replace(/ё/g, 'е');
         // Best matches first (a single letter matches almost everything): the name starts with the query,
         // then a word in it does, then anywhere. The sort is stable, so ties stay alphabetical. At most 50 go out.
@@ -1012,10 +1017,11 @@ export async function handleApi(request, env, path) {
       }
       const mealMask = body.meals === undefined ? 15 : maskOf(body.meals, 'meals');
       const portionName = null, portionG = null; // everything is per 100 g; portions were removed
+      // Without a barcode the product is the author's only; an admin's goes into the shared library instead (no author).
       const r = await env.DB.prepare(
         `INSERT INTO products (name, brand, barcode, protein, fat, carbs, kcal, portion_name, portion_g, icon, created_by, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
-      ).bind(name, brandIn(body.brand), barcode, p, f, c, k, portionName, portionG, iconFor(name, body.icon), uid, now).first();
+      ).bind(name, brandIn(body.brand), barcode, p, f, c, k, portionName, portionG, iconFor(name, body.icon), barcode || !admin ? uid : null, now).first();
       if (mealMask !== 15) await env.DB.prepare('INSERT INTO product_meals (user_id, product_id, meals) VALUES (?, ?, ?)').bind(uid, r.id, mealMask).run();
       return ok({ product: productOut({ ...r, my_meals: mealMask }) }, 201);
     }
@@ -1057,7 +1063,8 @@ export async function handleApi(request, env, path) {
       }
       // Diary entries keep their own name and numbers (history); only the picture follows the product.
       await env.DB.prepare('UPDATE diary_entries SET icon = ? WHERE product_id = ?').bind(icon, id).run();
-      return ok({ product: await itemFor(env, uid, 'product', id) });
+      // Read back without the visibility rule: an admin may have just changed someone's product without a barcode.
+      return ok({ product: productOut(await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.id = ?`).bind(uid, id).first()) });
     }
     if (seg.length === 3 && seg[2] === 'meals' && method === 'PUT') {
       const id = num(seg[1], 'id', { min: 1, int: true });
@@ -1164,7 +1171,7 @@ export async function handleApi(request, env, path) {
           if (seen.has(key)) continue;
           seen.add(key);
           const row = e.product_id
-            ? await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.id = ?`).bind(uid, e.product_id).first()
+            ? await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.id = ? AND ${VISIBLE}`).bind(uid, e.product_id, uid).first()
             : await env.DB.prepare('SELECT * FROM dishes WHERE id = ? AND user_id = ?').bind(e.dish_id, uid).first();
           if (row) items.push({ ...(e.product_id ? productOut(row) : dishOut(row)), lastGrams: e.grams, lastDate: e.date });
         }
@@ -1178,7 +1185,7 @@ export async function handleApi(request, env, path) {
       const items = [];
       for (const r of results) {
         const row = r.product_id
-          ? await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.id = ?`).bind(uid, r.product_id).first()
+          ? await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.id = ? AND ${VISIBLE}`).bind(uid, r.product_id, uid).first()
           : await env.DB.prepare('SELECT * FROM dishes WHERE id = ? AND user_id = ?').bind(r.dish_id, uid).first();
         if (row) items.push(r.product_id ? productOut(row) : dishOut(row));
       }

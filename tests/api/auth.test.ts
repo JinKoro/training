@@ -215,6 +215,9 @@ describe('delete the account', () => {
     const code = String(Date.now()).slice(-8);
     const prod = await a.post('/products', { name: 'Продукт удалённого', barcode: code, protein: 10, fat: 5, carbs: 20 });
     expect(prod.status).toBe(201);
+    // own products without a barcode go with the account, also one its own dish used
+    const mine = (await a.post('/products', { name: 'Личный продукт удалённого', protein: 10, fat: 5, carbs: 20 })).body.product;
+    expect((await a.post('/dishes', { name: 'Блюдо удалённого', cookedWeight: 100, ingredients: [{ productId: mine.id, grams: 100 }] })).status).toBe(201);
     expect((await a.post('/diary', { date: '2026-11-10', meal: 'lunch', itemType: 'product', itemId: prod.body.id ?? prod.body.product?.id, grams: 100 })).status).toBeLessThan(300);
 
     const wrong = await a.req('DELETE', '/me', { password: 'nope-nope' });
@@ -232,5 +235,7 @@ describe('delete the account', () => {
     const found = await b.get(`/products?barcode=${code}`);
     expect(found.body.product).toMatchObject({ name: 'Продукт удалённого' });
     expect(found.body.product.own ?? false).toBe(false);
+    expect((await b.get(`/products/${mine.id}`)).status).toBe(404);
+    expect((await b.get(`/products?q=${encodeURIComponent('Личный продукт удалённого')}`)).body.products.some((p: any) => p.id === mine.id)).toBe(false);
   });
 });

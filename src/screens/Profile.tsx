@@ -541,9 +541,9 @@ export function DeleteAccountScreen({ google }: { google?: string }) {
   const body = (
     <div className="col" style={{ gap: 14, maxWidth: wide ? 520 : undefined }}>
       <section className="card col a-in" style={{ gap: 12 }}>
-        <div className="col" style={{ gap: 6 }}><b style={{ color: 'var(--warnT)' }}>Удалится навсегда</b><span className="muted" style={{ lineHeight: 1.45 }}>Профиль и план питания, дневник еды, блюда, тренировки, программы и свои упражнения. Вернуть их будет нельзя.</span></div>
+        <div className="col" style={{ gap: 6 }}><b style={{ color: 'var(--warnT)' }}>Удалится навсегда</b><span className="muted" style={{ lineHeight: 1.45 }}>Профиль и план питания, дневник еды, блюда, личные продукты без штрихкода, тренировки, программы и свои упражнения. Вернуть их будет нельзя.</span></div>
         <div style={{ height: 1, background: 'var(--line)' }} />
-        <div className="col" style={{ gap: 6 }}><b>Останется</b><span className="muted" style={{ lineHeight: 1.45 }}>Продукты, которые вы добавили в общую библиотеку, — без вашего имени.</span></div>
+        <div className="col" style={{ gap: 6 }}><b>Останется</b><span className="muted" style={{ lineHeight: 1.45 }}>Продукты со штрихкодом, которые вы добавили в общую библиотеку, — без вашего имени.</span></div>
       </section>
       <section className="card col a-in" style={{ gap: 12 }}>
         {byGoogle ? (confirmed ? <>{err ? <span className="err">{err}</span> : <span className="muted">Google подтвердил, что это вы.</span>}</>
