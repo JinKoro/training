@@ -54,6 +54,18 @@ test.describe('Food diary', () => {
     await es.getByRole('button', { name: 'Сохранить' }).click();
     await expect(row).toContainText('200 г');
     await expect(row).toContainText(fmt(BUCK.k * 2));
+    // grams with a comma or a dot, to hundredths (a pack of 62,5 g)
+    await row.click();
+    await es.getByLabel('Граммы').fill('62.555');
+    await expect(es.getByLabel('Граммы')).toHaveValue('62,55');
+    await es.getByLabel('Граммы').fill('62,5');
+    await es.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(row).toContainText('62,5 г');
+    await row.click();
+    await expect(es.getByLabel('Граммы')).toHaveValue('62,5');
+    await es.getByLabel('Граммы').fill('200');
+    await es.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(row).toContainText('200 г');
 
     // search history: shown on an empty focused field
     await meal(page, 'Обед').getByRole('link', { name: 'Добавить' }).click();

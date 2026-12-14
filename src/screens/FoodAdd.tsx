@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../app-context';
 import { api, ApiError } from '../lib/api';
-import { MEALS, MEAL_IN, MEAL_RU, fmt, fmt1, fmtG, fmtKcal, kcal, kcal100, kcalAt, kcalTenths, macroLine, sumKcal } from '../lib/calc';
+import { MEALS, MEAL_IN, MEAL_RU, fmt, fmt1, fmtG, gramsIn, fmtKcal, kcal, kcal100, kcalAt, kcalTenths, macroLine, sumKcal } from '../lib/calc';
 import { addDays, dayMonth, diffDays, isDayStr, today } from '../lib/dates';
 import { getCamera, parkCamera } from '../lib/camera';
 import { invalidate, useQuery, forget } from '../lib/query';
@@ -429,12 +429,12 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
     catch (e) { toast(errText(e)); setTags(null); }
   };
   useEffect(() => {
-    if (it && last.data && grams === null) setGrams(String(Math.round(last.data.grams ?? it.portionG ?? 100)));
+    if (it && last.data && grams === null) setGrams(fmtG(last.data.grams ?? it.portionG ?? 100));
   }, [it, last.data, grams]);
   useEffect(() => { if (it?.cookedWeight && batch === null) setBatch(String(Math.round(it.cookedWeight))); }, [it, batch]);
   if (q.error) return <Screen className="modal"><ErrorBox error={q.error} retry={q.reload} /></Screen>;
   if (!it || grams === null) return <Screen className="modal"><Skeleton n={3} /></Screen>;
-  const g = Number(grams) || 0;
+  const g = gramsIn(grams);
   const piece = it.portionName === 'шт' && it.portionG ? it.portionG : null;
   const step = piece ?? 50;
   // «Свои ккал и БЖУ»: per 100 g, only for this entry (a label in the library can be wrong); the product stays as it is.
@@ -521,13 +521,13 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
       <div className="col" style={{ alignItems: 'center', gap: 8 }}>
         <span className="muted" style={{ fontWeight: 700 }}>{batchOn ? 'Сколько граммов готового съели' : 'Сколько граммов'}</span>
         <div className="row" style={{ gap: 16 }}>
-          <button aria-label="Меньше" onClick={() => setGrams(String(Math.max(0, g - step)))} style={{ width: 52, height: 52, borderRadius: 26, background: 'var(--card)', fontSize: 22, fontWeight: 800 }}>−</button>
+          <button aria-label="Меньше" onClick={() => setGrams(fmtG(Math.max(0, g - step)))} style={{ width: 52, height: 52, borderRadius: 26, background: 'var(--card)', fontSize: 22, fontWeight: 800 }}>−</button>
           <div style={{ minWidth: 140, display: 'flex', justifyContent: 'center' }}>
             {piece
-              ? <AmountInput label="Штук" value={fmtG(g / piece)} onChange={(v) => setGrams(String(Math.round((Number(v) || 0) * piece)))} unit="шт" size={46} />
-              : <AmountInput label="Граммы" value={grams} onChange={setGrams} unit="г" size={46} />}
+              ? <AmountInput label="Штук" value={fmtG(g / piece)} onChange={(v) => setGrams(fmtG(Math.round(gramsIn(v) * piece)))} unit="шт" size={46} />
+              : <AmountInput label="Граммы" value={grams} onChange={setGrams} unit="г" size={46} decimal />}
           </div>
-          <button aria-label="Больше" onClick={() => setGrams(String(Math.min(5000, g + step)))} style={{ width: 52, height: 52, borderRadius: 26, background: 'var(--card)', fontSize: 22, fontWeight: 800 }}>+</button>
+          <button aria-label="Больше" onClick={() => setGrams(fmtG(Math.min(5000, g + step)))} style={{ width: 52, height: 52, borderRadius: 26, background: 'var(--card)', fontSize: 22, fontWeight: 800 }}>+</button>
         </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
           {chips.map(([l, v]) => <button key={l} className="chip" aria-pressed={g === v} onClick={() => setGrams(String(v))}>{l}</button>)}
@@ -819,7 +819,7 @@ export function DishNewScreen({ date, meal, from, editId }: { date?: string; mea
     const raw = ingredients.reduce((a, x) => a + x.grams, 0);
     const cooked = dish.cookedWeight && Math.abs(dish.cookedWeight - raw) >= 0.5 ? String(Math.round(dish.cookedWeight)) : '';
     setDraft({ name: dish.name, meals: dish.meals ?? MEALS, cooked,
-      ings: ingredients.map((x) => ({ product: x.product, grams: String(Math.round(x.grams * 10) / 10), ...(x.custom ? { own: x.custom } : {}) })) });
+      ings: ingredients.map((x) => ({ product: x.product, grams: fmtG(x.grams), ...(x.custom ? { own: x.custom } : {}) })) });
   }, [draft, cur.data]);
   useEffect(() => {
     if (draft || !day.data) return;
@@ -828,7 +828,7 @@ export function DishNewScreen({ date, meal, from, editId }: { date?: string; mea
     void Promise.all(day.data.entries.filter((e) => e.meal === m).map(async (e): Promise<Ing | null> => {
       const item = entryItem(e);
       if (!item) return null;
-      const grams = String(Math.round(e.grams));
+      const grams = fmtG(e.grams);
       if (e.custom && e.productId) {
         try {
           const { product } = await api<{ product: FoodItem }>('GET', `/products/${e.productId}`);
@@ -844,7 +844,7 @@ export function DishNewScreen({ date, meal, from, editId }: { date?: string; mea
   useEffect(() => { window.scrollTo(0, 0); }, [view.at]);
   const back = fromMeal ? `#/food/${d}` : `#/food/${d}/add/${m}`;
   const addIng = (it: FoodItem, g: number) => {
-    setDraft((x) => x && { ...x, ings: [...x.ings, { product: it, grams: String(Math.round(g)) }] });
+    setDraft((x) => x && { ...x, ings: [...x.ings, { product: it, grams: fmtG(g) }] });
     setView({ at: 'form' });
   };
   if (!draft) {
@@ -928,10 +928,10 @@ function DishForm({ title, cancel, draft, setDraft, onAddIngredient, onSaved, ed
   const cur = edit !== null ? ings[edit] : null;
   const closeIng = () => setEdit(null);
   const saveIng = () => {
-    const g = Number(ig) || 0;
+    const g = gramsIn(ig);
     const { ok, vals } = ownCheck(iov);
     if (g < 1 || g > 5000 || !ok || edit === null) return;
-    patch({ ings: ings.map((x, j) => (j === edit ? { product: x.product, grams: String(g), ...(vals && x.product.type === 'product' ? { own: vals } : {}) } : x)) });
+    patch({ ings: ings.map((x, j) => (j === edit ? { product: x.product, grams: fmtG(g), ...(vals && x.product.type === 'product' ? { own: vals } : {}) } : x)) });
     closeIng();
   };
   const removeIng = () => { if (edit === null) return; patch({ ings: ings.filter((_, j) => j !== edit) }); closeIng(); };
@@ -954,7 +954,7 @@ function DishForm({ title, cancel, draft, setDraft, onAddIngredient, onSaved, ed
           {/* swipe left to take an ingredient out, like a diary entry; a tap opens its weight sheet */}
           {ings.map((i) => (
             <SwipeToDelete key={ingKey(i)} onDelete={() => setDraft((x) => x && { ...x, ings: x.ings.filter((y) => y !== i) })}
-              onTap={() => { const k = ings.indexOf(i); setIg(String(Math.round(gOf(i)))); setIov(i.own ? ownOf(i.own) : null); setEdit(k); }}>
+              onTap={() => { const k = ings.indexOf(i); setIg(fmtG(gOf(i))); setIov(i.own ? ownOf(i.own) : null); setEdit(k); }}>
               <FoodArt kind={i.product.icon} size={40} />
               <div className="grow" style={{ minWidth: 0 }}><div className="ell" style={{ fontWeight: 700, fontSize: 15 }}>{i.product.name}</div><div className="sub">{fmtG(gOf(i))} г · {macroLine(X3(effOf(i), gOf(i)))}</div></div>
               <b style={{ fontSize: 15 }}>{fmt(kcalAt(effOf(i), gOf(i)))}</b>

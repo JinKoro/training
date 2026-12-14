@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../app-context';
 import { api } from '../lib/api';
-import { MEALS, MEAL_RU, entryKcal, entryMacros, fmt, fmt1, fmtG, fmtKcal, kcal, kcal100, kcalTenths, macroLine, sumKcal, sumMacros, weekRange, dayState } from '../lib/calc';
+import { MEALS, MEAL_RU, entryKcal, entryMacros, fmt, fmt1, fmtG, gramsIn, fmtKcal, kcal, kcal100, kcalTenths, macroLine, sumKcal, sumMacros, weekRange, dayState } from '../lib/calc';
 import { addDays, dayMonth, diffDays, fromDay, isDayStr, plural, today, WD_SHORT, weekDays, weekStart } from '../lib/dates';
 import { useDays } from '../lib/hooks';
 import { go } from '../lib/router';
@@ -255,9 +255,9 @@ function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => vo
   const [grams, setGrams] = useState('');
   // «Свои ккал и БЖУ» for this entry only (products, not dishes); an entry that already has own values opens filled in.
   const [ov, setOv] = useState<OwnVals | null>(null);
-  useEffect(() => { if (entry) { setGrams(String(Math.round(entry.grams))); setOv(entry.custom ? ownOf(entry) : null); } }, [entry]);
+  useEffect(() => { if (entry) { setGrams(fmtG(entry.grams)); setOv(entry.custom ? ownOf(entry) : null); } }, [entry]);
   if (!entry) return null;
-  const g = Number(grams) || 0;
+  const g = gramsIn(grams);
   const { vals } = ownCheck(ov);
   // Send `custom` only when it changes something: own values typed, or back to the product's («Как было»).
   const same = !!ov && (Object.keys(ov) as (keyof OwnVals)[]).every((k) => ov[k].trim() === ownOf(entry)[k]);
@@ -287,7 +287,7 @@ export function AmountSheet({ name, icon, base, dish, grams, setGrams, step, can
   grams: string; setGrams: (v: string) => void; step: number; canOwn: boolean; ov: OwnVals | null; setOv: (v: OwnVals | null) => void; ownTag: boolean;
   onSave: () => void; onRemove: () => void; removeLabel: string; onClose: () => void;
 }) {
-  const g = Number(grams) || 0;
+  const g = gramsIn(grams);
   const { ok: ovOk, vals } = ownCheck(ov);
   const eff = vals ? { ...base, ...vals } : base;
   const m = entryMacros({ ...eff, grams: g });
@@ -297,11 +297,11 @@ export function AmountSheet({ name, icon, base, dish, grams, setGrams, step, can
     <Sheet open onClose={onClose} label={name}>
       <div className="row"><FoodArt kind={icon} size={60} /><div className="grow" style={{ minWidth: 0 }}><b style={{ fontSize: 19 }}>{name}</b><div className="muted" style={{ fontSize: 14 }}>{dish ? 'своё блюдо · ' : ''}{fmtKcal(kcal100(eff), tenths)} ккал на 100 г{ownTag ? ' · свои' : ''}</div></div></div>
       <div style={{ display: 'grid', gridTemplateColumns: '52px 1fr 52px', gap: 10, alignItems: 'center' }}>
-        <button className="icon-btn" aria-label="Меньше" style={{ height: 52, width: 52, borderRadius: 18, border: '1px solid var(--track)' }} onClick={() => setGrams(String(Math.max(0, g - step)))}>−</button>
+        <button className="icon-btn" aria-label="Меньше" style={{ height: 52, width: 52, borderRadius: 18, border: '1px solid var(--track)' }} onClick={() => setGrams(fmtG(Math.max(0, g - step)))}>−</button>
         <div style={{ justifySelf: 'center', display: 'flex', alignItems: 'center', height: 56, padding: '0 18px', borderRadius: 18, background: 'var(--bg)' }}>
-          <AmountInput label="Граммы" value={grams} onChange={setGrams} unit="г" size={28} />
+          <AmountInput label="Граммы" value={grams} onChange={setGrams} unit="г" size={28} decimal />
         </div>
-        <button className="icon-btn" aria-label="Больше" style={{ height: 52, width: 52, borderRadius: 18, border: '1px solid var(--track)' }} onClick={() => setGrams(String(Math.min(5000, g + step)))}>+</button>
+        <button className="icon-btn" aria-label="Больше" style={{ height: 52, width: 52, borderRadius: 18, border: '1px solid var(--track)' }} onClick={() => setGrams(fmtG(Math.min(5000, g + step)))}>+</button>
       </div>
       <Tiles m={m} k={entryKcal({ ...eff, grams: g })} tenths={tenths} />
       {canOwn ? <OwnMacros value={ov} onChange={setOv} base={base} /> : null}

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   durText, schemeText, dayState, GOAL_FACTOR,
-  buildDays, dayTitle, dayTotals, DEFAULT_REST, donePct, durationMin, energy, entryMacros, exerciseSubtitle, fmt1, fmtG,
+  buildDays, dayTitle, dayTotals, DEFAULT_REST, donePct, durationMin, energy, entryMacros, exerciseSubtitle, fmt1, fmtG, gramsIn,
   kcal, kcal100, kcalAt, macroLine, macrosFor, mmss, normFor, parseReps, planMinutes, plannedFor, plannedOpen, planRows,
   programDonePct, programEnd, moveSession, weekSchedule, programProgress, programSlots, programWeek, setNormFor, setWeights, showKg, slotDone,
   suggestNorms, sumKcal, sumMacros, timesPerWeek, weekRange, weeksText, weekTrainingDays, workoutFromPlan, workoutStats,
@@ -308,9 +308,14 @@ describe('formatting', () => {
     expect(macroLine([0.05, 0, 0])).toBe('Б 0,1');
   });
   it('fmtG', () => {
-    expect(fmtG(12.6)).toBe('13');
+    expect(fmtG(12.6)).toBe('12,6');
+    expect(fmtG(62.5)).toBe('62,5');
     expect(fmtG(3)).toBe('3');
-    expect(fmtG(2.45)).toBe('2,5');
+    expect(fmtG(2.456)).toBe('2,46');
+    expect(gramsIn('62,5')).toBe(62.5);
+    expect(gramsIn('62.5')).toBe(62.5);
+    expect(gramsIn('62,')).toBe(62);
+    expect(gramsIn('')).toBe(0);
   });
   it('weekRange', () => {
     expect(weekRange('2026-11-02')).toBe('2–8 ноября');

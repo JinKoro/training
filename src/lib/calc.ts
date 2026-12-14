@@ -318,7 +318,10 @@ export function dayTotals(entries: Entry[]) {
 export const fmt1 = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
 export const macroLine = (m: Macros) =>
   ['Б', 'Ж', 'У'].map((l, i) => (Math.round(m[i] * 10) ? `${l} ${fmt1(m[i])}` : '')).filter(Boolean).join(' ');
-export const fmtG = (n: number) => (n >= 10 || Number.isInteger(n) ? String(Math.round(n)) : String(Math.round(n * 10) / 10).replace('.', ','));
+/** Grams (or pieces) to hundredths, as typed: 62,5 / 150 / 0,33. */
+export const fmtG = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
+/** Typed grams («62,5», «62.5», «62,») → a number; blank or junk → 0. */
+export const gramsIn = (s: string) => Number(String(s).trim().replace(',', '.').replace(/\.$/, '')) || 0;
 
 // ---------- week ----------
 export interface DayInfo {
