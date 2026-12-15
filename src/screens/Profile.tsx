@@ -56,7 +56,7 @@ export function ProfileScreen() {
     <div className="row" style={{ gap: 14 }}>
       <span className="display" style={{ width: 60, height: 60, borderRadius: 30, background: 'var(--hero)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, flex: 'none' }}>{name.charAt(0).toUpperCase()}</span>
       <div className="grow"><div className="display ell" style={{ fontSize: 22 }}>{name}</div><div className="muted ell" style={{ fontSize: 14 }}>{me.user.email}</div></div>
-      <button className="btn sec small" style={{ height: wide ? 44 : 40 }} onClick={() => void logout()}>Выйти</button>
+      {wide ? <button className="btn sec small" style={{ height: 44 }} onClick={() => void logout()}>Выйти</button> : null}
     </div>
   );
   const theme = <><span className="label">Тема</span><ThemePicker size={wide ? 72 : 64} /><ThisWeek hasProgram={!!activeProgram(programs)} /></>;
@@ -88,7 +88,15 @@ export function ProfileScreen() {
       </div>
     );
   }
-  return <Screen>{head}{theme}{menu}</Screen>;
+  // Phone: «Выйти» is the last row of the list, under the other items, not a button in the header.
+  return (
+    <Screen>
+      {head}{theme}{menu}
+      <div className="list">
+        <button type="button" style={{ fontWeight: 700 }} onClick={() => void logout()}><span className="grow">Выйти</span></button>
+      </div>
+    </Screen>
+  );
 }
 
 function ThisWeek({ hasProgram }: { hasProgram: boolean }) {

@@ -215,6 +215,10 @@ test.describe('Login / logout', () => {
     await login(page, user.token);
     await open(page, 'profile');
     await expect(page.getByText(user.email)).toBeVisible();
+    // on the phone «Выйти» is the last row of the list, below «Удалить аккаунт», not in the header
+    await expect(page.getByRole('button', { name: 'Выйти' })).toHaveCount(1);
+    await expect(page.locator('.list > *').last()).toHaveText('Выйти');
+    await expect(page.locator('.list > *').nth(-2)).toContainText('Удалить аккаунт');
     await page.getByRole('button', { name: 'Выйти' }).click();
     await expect(page).toHaveURL(/#\/login/);
     await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
