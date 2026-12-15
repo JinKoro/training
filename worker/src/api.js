@@ -998,13 +998,13 @@ export async function handleApi(request, env, path) {
         const ranked = hits.map((r) => [rank(r), kind(r), r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([x, , r]) => [x, r]);
         return ok({ products: ranked.slice(0, 50).map(([, r]) => productOut(r)) });
       }
-      // Browsing: the user's own products (?mine=1), or the base library — most used first, ?limit=N.
+      // Browsing: the user's own products (?mine=1, newest first), or the base library — most used first; ?limit=N.
       const bit = meal ? MEAL_BITS[oneOf(meal, 'meal', MEALS)] : 15;
+      const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit')) || 1000));
       if (url.searchParams.get('mine') === '1') {
-        const { results } = await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.created_by = ? ORDER BY p.name COLLATE NOCASE`).bind(uid, uid).all();
+        const { results } = await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.created_by = ? ORDER BY p.created_at DESC, p.id DESC LIMIT ?`).bind(uid, uid, limit).all();
         return ok({ products: results.map(productOut) });
       }
-      const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit')) || 1000));
       const { results } = await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.created_by IS NULL AND p.source IS NULL AND (COALESCE(pm.meals, 15) & ?) != 0
         ORDER BY (SELECT COUNT(*) FROM diary_entries d WHERE d.product_id = p.id) DESC, p.name COLLATE NOCASE LIMIT ?`)
         .bind(uid, bit, limit).all();

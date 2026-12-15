@@ -196,6 +196,15 @@ describe('products: edit / delete / meals', () => {
     expect((await a.get('/products?mine=1')).body.products.some((p: any) => p.id === mine.id)).toBe(false);
   });
 
+  it('?mine=1: own products newest first, ?limit caps them', async () => {
+    const c = await newUser();
+    const p1 = await ownProduct(c, { name: 'Яблочный пирог' });
+    const p2 = await ownProduct(c, { name: 'Абрикосовый джем' });
+    const p3 = await ownProduct(c, { name: 'Морс клюквенный' });
+    expect((await c.get('/products?mine=1')).body.products.map((p: any) => p.id)).toEqual([p3.id, p2.id, p1.id]);
+    expect((await c.get('/products?mine=1&limit=2')).body.products.map((p: any) => p.id)).toEqual([p3.id, p2.id]);
+  });
+
   it('browsing the base library excludes OFF imports and own products', async () => {
     const list = (await a.get('/products')).body.products;
     expect(list.length).toBeGreaterThan(50);

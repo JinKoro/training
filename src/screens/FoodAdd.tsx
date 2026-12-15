@@ -13,6 +13,8 @@ import { AmountInput, ErrorBox, MoreButton, Screen, Sheet, Skeleton, TOAST_MS, e
 import { SearchInput } from './ExercisePicker';
 import { AmountSheet, SwipeToDelete, Tiles } from './Food';
 
+const CAMERA_HTML = '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>';
+const GALLERY_HTML = '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/>';
 const asMeal = (m?: string): Meal => (MEALS.includes(m as Meal) ? (m as Meal) : 'breakfast');
 const asDate = (d?: string) => (isDayStr(d) ? d : today());
 const per100 = (it: FoodItem): [number, number, number] => [it.protein, it.fat, it.carbs];
@@ -67,9 +69,9 @@ function ItemRow({ it, href, sub, onAdd, rowKey, onOpen, onPick }: {
   const done = !!rowKey && (checkedUntil.get(rowKey) ?? 0) > Date.now();
   const add = async () => { if (onAdd && !done) await onAdd(); };
   const ease = 'cubic-bezier(.34,1.3,.5,1)'; // soft overshoot
-  const glyph = (d: string, on: boolean) => (
-    <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: on ? 1 : 0, transform: on ? 'scale(1) rotate(0deg)' : 'scale(.3) rotate(-120deg)', transition: `opacity .45s ease, transform .6s ${ease}` }}>
-      <Icon d={d} size={18} />
+  const glyph = (child: React.ReactNode, on: boolean) => (
+    <span aria-hidden="true" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: on ? 1 : 0, transform: on ? 'scale(1) rotate(0deg)' : 'scale(.3) rotate(-120deg)', transition: `opacity .45s ease, transform .6s ${ease}` }}>
+      {child}
     </span>
   );
   const main = (
@@ -87,7 +89,7 @@ function ItemRow({ it, href, sub, onAdd, rowKey, onOpen, onPick }: {
       {onAdd ? (
         <button aria-label={done ? `${it.name} добавлен` : `Добавить ${it.name}`} onClick={() => void add()}
           style={{ ...PLUS, position: 'relative', background: done ? 'var(--good)' : 'transparent', borderColor: done ? 'var(--good)' : 'var(--acc)', color: done ? '#fff' : 'var(--acc)', transition: 'background .5s ease, border-color .5s ease, color .5s ease' }}>
-          {glyph('M12 5v14M5 12h14', !done)}{glyph(CHECK_ICON, done)}
+          {glyph('+', !done)}{glyph(<Icon d={CHECK_ICON} size={18} />, done)}
         </button>
       ) : onPick ? <button onClick={pick} aria-label={`Выбрать вес: ${it.name}`} style={PLUS}>+</button>
         : <a href={href} onClick={() => { cameFromAdd = true; onOpen?.(); }} aria-label={`Выбрать вес: ${it.name}`} style={PLUS}>+</a>}
@@ -135,6 +137,7 @@ const X_ICON = 'M6 6l12 12M18 6L6 18';
 /** Taps on the history list must not take focus from the search field (that would close the list). */
 const keepFocus = (e: React.SyntheticEvent) => e.preventDefault();
 type Tab = 'recent' | 'yesterday' | 'library' | 'dishes';
+const LIB_MINE = 30; // «Библиотека» tab: the user's own products, newest first
 const TABS: [Tab, string][] = [['recent', 'Недавние'], ['yesterday', 'Вчера'], ['library', 'Библиотека'], ['dishes', 'Блюда']];
 
 /** The add panel picking a dish ingredient: products only, picked into the dish draft. */
@@ -166,8 +169,7 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
   const yday = useQuery<{ entries: Entry[] }>(tab === 'yesterday' ? `/diary?from=${y}&to=${y}` : null);
   // Search from the first letter (the server ranks and caps the hits); the previous hits stay while the next ones load.
   const hits = useQuery<{ products: FoodItem[] }>(s ? `/products?q=${encodeURIComponent(s)}` : null, { keep: true });
-  const lib = useQuery<{ products: FoodItem[] }>(!s && tab === 'library' ? '/products?limit=50' : null);
-  const mine = useQuery<{ products: FoodItem[] }>(!s && tab === 'library' ? '/products?mine=1' : null);
+  const mine = useQuery<{ products: FoodItem[] }>(!s && tab === 'library' ? `/products?mine=1&limit=${LIB_MINE}` : null);
   const dishes = useQuery<{ dishes: FoodItem[] }>(ing ? null : '/dishes');
   const curTab: Tab = ing && tab === 'dishes' ? 'recent' : tab;
   const tabs = ing ? TABS.filter(([k]) => k !== 'dishes') : TABS;
@@ -250,19 +252,14 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
       </div>
     ) : <div className="empty">Вчера ничего не записано</div>;
   } else if (curTab === 'library') {
-    body = !lib.data || !mine.data ? <Skeleton n={5} /> : (
+    const own = mine.data?.products.slice(0, LIB_MINE);
+    const toSearch = () => { searchRef.current?.querySelector('input')?.focus(); searchRef.current?.scrollIntoView({ block: 'center' }); };
+    body = !own ? <Skeleton n={3} /> : (
       <div className="col" style={{ gap: 4 }}>
-        {mine.data.products.length ? (
-          <>
-            <span className="label" style={{ marginTop: 4 }}>Мои продукты</span>
-            {mine.data.products.map((it) => <ItemRow key={it.id} it={it} href={itemHref(it)} onPick={pickOf(it)} />)}
-            <span className="label" style={{ marginTop: 14 }}>Библиотека</span>
-          </>
-        ) : null}
-        {lib.data.products.map((it) => <ItemRow key={it.id} it={it} href={itemHref(it)} onPick={pickOf(it)} />)}
-        <div className="card col" style={{ marginTop: 10, gap: 6, alignItems: 'flex-start' }}>
-          <b style={{ fontWeight: 700 }}>Остальные продукты, в том числе добавленные другими, ищите через поиск.</b>
-          <button className="btn sec" style={{ height: 48, borderRadius: 18, fontSize: 15, alignSelf: 'stretch' }} onClick={() => { searchRef.current?.querySelector('input')?.focus(); searchRef.current?.scrollIntoView({ block: 'center' }); }}>Найти в поиске</button>
+        {own.map((it) => <ItemRow key={it.id} it={it} href={itemHref(it)} onPick={pickOf(it)} />)}
+        <div className="card col" style={{ marginTop: own.length ? 10 : 4, gap: 6, alignItems: 'flex-start' }}>
+          <b style={{ fontWeight: 700 }}>{own.length ? 'Остальные продукты, в том числе добавленные другими, ищите через поиск.' : 'Здесь будут продукты, которые вы добавите сами. Остальные ищите через поиск.'}</b>
+          <button className="btn sec" style={{ height: 48, borderRadius: 18, fontSize: 15, alignSelf: 'stretch' }} onClick={toSearch}>Найти в поиске</button>
         </div>
       </div>
     );
@@ -598,6 +595,7 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
   const [ocr, setOcr] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null); // a photo taken earlier: no capture → the phone offers its gallery
+  const [photoOpen, setPhotoOpen] = useState(false); // camera or gallery
   const { me } = useApp();
   // Category follows the name until the user picks one by hand.
   const [picked, setPicked] = useState<string | null>(edit && SUB_INFO[edit.icon] ? edit.icon : null);
@@ -684,7 +682,7 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
       {/* AI autofill from a photo of the package: everything the model can read (new products only). */}
       {!edit ? (
         <>
-          <button type="button" className="btn" disabled={ocr !== null} onClick={() => fileRef.current?.click()} aria-label="Заполнить по фото упаковки, AI"
+          <button type="button" className="btn" disabled={ocr !== null} onClick={() => setPhotoOpen(true)} aria-label="Заполнить по фото упаковки, AI"
             style={{ height: 56, borderRadius: 20, fontSize: 16, background: 'transparent', color: 'var(--acc)', border: '2px solid var(--acc)', gap: 10 }}>
             <Icon d={SPARK_ICON} size={20} />
             <span>{ocr === null ? 'Заполнить по фото' : ocr < 0 ? 'Читаю фото…' : ocr ? `Читаю… ${ocr}%` : 'Загружаю…'}</span>
@@ -692,7 +690,19 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
           </button>
           <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={onPhoto} style={{ display: 'none' }} />
           <input ref={galleryRef} type="file" accept="image/*" onChange={onPhoto} style={{ display: 'none' }} data-testid="label-gallery" />
-          <button type="button" className="link" disabled={ocr !== null} onClick={() => galleryRef.current?.click()} style={{ alignSelf: 'center', fontSize: 15 }}>Выбрать фото из галереи</button>
+          <Sheet open={photoOpen} onClose={() => setPhotoOpen(false)} label="Фото упаковки">
+            <b className="display" style={{ fontSize: 22 }}>Фото упаковки</b>
+            <span className="muted" style={{ fontSize: 14, marginTop: -6 }}>Прочитаем название, бренд, КБЖУ и штрихкод</span>
+            <div className="col" style={{ gap: 8 }}>
+              {([['Сфотографировать', 'Откроется камера', CAMERA_HTML, fileRef], ['Выбрать из галереи', 'Снимок, который уже есть', GALLERY_HTML, galleryRef]] as const).map(([l, sub, ic, ref]) => (
+                <button key={l} type="button" className="row" onClick={() => { setPhotoOpen(false); ref.current?.click(); }}
+                  style={{ height: 64, padding: '0 14px', gap: 14, borderRadius: 18, background: 'var(--bg)', textAlign: 'left' }}>
+                  <span style={{ width: 40, height: 40, borderRadius: 12, background: 'var(--pick)', color: 'var(--acc)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}><Icon html={ic} size={22} /></span>
+                  <span className="grow"><b style={{ display: 'block', fontSize: 16 }}>{l}</b><span className="sub">{sub}</span></span>
+                </button>
+              ))}
+            </div>
+          </Sheet>
           {source ? <span className="muted" style={{ fontSize: 14 }}>{source}</span> : null}
         </>
       ) : null}
@@ -995,6 +1005,26 @@ export function ScanScreen({ date, meal }: { date?: string; meal?: string }) {
   const [denied, setDenied] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const onCodeRef = useRef<(code: string) => Promise<void>>(async () => {});
+  const galleryRef = useRef<HTMLInputElement>(null);
+  // A barcode from a photo in the gallery: the browser's detector, else zxing.
+  const fromPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    let code: string | null = null;
+    try {
+      const BD = (window as unknown as { BarcodeDetector?: new (o: unknown) => { detect: (s: ImageBitmapSource) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
+      if (BD) code = (await new BD({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] }).detect(await createImageBitmap(file)))[0]?.rawValue ?? null;
+      if (!code) {
+        const { BrowserMultiFormatReader } = await import('@zxing/browser');
+        const url = URL.createObjectURL(file);
+        try { code = (await new BrowserMultiFormatReader().decodeFromImageUrl(url)).getText(); } finally { URL.revokeObjectURL(url); }
+      }
+    } catch { code = null; }
+    if (code && validEan(code)) await onCodeRef.current(code);
+    else toast('Штрихкод на фото не нашёлся');
+  };
 
   useEffect(() => {
     let stop = () => {};
@@ -1010,6 +1040,7 @@ export function ScanScreen({ date, meal }: { date?: string; meal?: string }) {
         else replace('food', d, 'new-product', m, code);
       } catch (e) { toast(errText(e)); busyRef.current = false; setBusy(false); }
     };
+    onCodeRef.current = onCode;
     (async () => {
       try {
         // High resolution + continuous focus: small barcodes read without bringing the phone close.
@@ -1078,6 +1109,11 @@ export function ScanScreen({ date, meal }: { date?: string; meal?: string }) {
           <i className="a-pulse" style={{ position: 'absolute', left: 12, right: 12, top: '50%', height: 3, background: '#FF5A1F', boxShadow: '0 0 16px #FF5A1F' }} />
         </div>
       )}
+      <input ref={galleryRef} type="file" accept="image/*" onChange={(e) => void fromPhoto(e)} style={{ display: 'none' }} data-testid="scan-gallery" />
+      <button type="button" disabled={busy} onClick={() => galleryRef.current?.click()}
+        style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 'calc(34px + var(--safe-bottom, 0px))', height: 52, padding: '0 20px', borderRadius: 26, background: 'rgba(255,255,255,.16)', color: '#fff', fontWeight: 800, fontSize: 16, display: 'inline-flex', alignItems: 'center', gap: 10, whiteSpace: 'nowrap', backdropFilter: 'blur(8px)' }}>
+        <Icon html={GALLERY_HTML} size={20} />Выбрать из галереи
+      </button>
     </div>
   );
 }

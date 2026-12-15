@@ -127,9 +127,14 @@ test.describe('Food diary', () => {
     await expect(page.getByRole('button', { name: /Чужой продукт/ })).toBeVisible();
     await page.getByLabel('Штрихкод').fill('');
     await expect(page.getByText('Без штрихкода продукт будет только вашим: другие его не увидят.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Выбрать фото из галереи' })).toBeVisible();
-    // the gallery input has no capture: the phone offers photos taken earlier, not only the camera
+    // «Заполнить по фото»: a sheet with the camera or the gallery; the gallery input has no capture (photos taken earlier)
+    await page.getByRole('button', { name: 'Заполнить по фото упаковки, AI' }).click();
+    const ps = sheet(page, 'Фото упаковки');
+    await expect(ps.getByRole('button', { name: /^Сфотографировать/ })).toBeVisible();
+    await expect(ps.getByRole('button', { name: /^Выбрать из галереи/ })).toBeVisible();
     await expect(page.getByTestId('label-gallery')).not.toHaveAttribute('capture');
+    await page.keyboard.press('Escape');
+    await expect(ps).toBeHidden();
     await save.click();
 
     await expect(page.getByRole('heading', { name: 'Е2Е · Батончик тестовый' })).toBeVisible();
@@ -469,6 +474,7 @@ test.describe('Food diary', () => {
     await page.getByRole('tab', { name: 'Вчера' }).click();
     await expect(page.getByText('Куриная грудка')).toBeVisible();
     await expect(page.getByText(`180 г · ${fmt((23 * 4 + 1.5 * 9) * 1.8)} ккал`)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Добавить Куриная грудка' })).toHaveText('+'); // the same bold «+» as the library
     await page.getByRole('button', { name: 'Добавить Куриная грудка' }).click();
     await expect(page.getByRole('button', { name: 'Куриная грудка добавлен' })).toBeVisible();
     await page.getByRole('button', { name: 'Готово, добавлено: 1' }).click();
@@ -488,6 +494,33 @@ test.describe('Food diary', () => {
       await expect(page).toHaveURL(new RegExp(`#/food/${y}$`));
       await expect(meal(page, 'Обед')).toContainText('Куриная грудка');
     }
+  });
+
+  test('«Библиотека»: only own products, newest first; none → only the way to search', async ({ authed: page, user }) => {
+    await open(page, `food/${D}/add/lunch`);
+    await page.getByRole('tab', { name: 'Библиотека' }).click();
+    await expect(page.getByText('Здесь будут продукты, которые вы добавите сами. Остальные ищите через поиск.')).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Выбрать вес: / })).toHaveCount(0);
+    for (const name of ['Тестовый первый', 'Тестовый второй']) await call(user.token, 'POST', '/products', { name, protein: 10, fat: 5, carbs: 20 });
+    await page.reload();
+    await page.getByRole('tab', { name: 'Библиотека' }).click();
+    const picks = page.getByRole('link', { name: /^Выбрать вес: / });
+    await expect(picks).toHaveCount(2);
+    await expect(picks.first()).toHaveAccessibleName('Выбрать вес: Тестовый второй');
+    await expect(picks.first()).toHaveText('+');
+    await expect(page.getByText('Остальные продукты, в том числе добавленные другими, ищите через поиск.')).toBeVisible();
+    await page.getByRole('button', { name: 'Найти в поиске' }).click();
+    await expect(search(page)).toBeFocused();
+  });
+
+  test('scanner: «Выбрать из галереи» reads a barcode from a photo; none found → a toast', async ({ authed: page }) => {
+    await open(page, `food/${D}/scan/breakfast`);
+    await expect(page.getByRole('button', { name: 'Выбрать из галереи' })).toBeVisible();
+    await expect(page.getByTestId('scan-gallery')).not.toHaveAttribute('capture');
+    // a photo without a barcode
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    await page.getByTestId('scan-gallery').setInputFiles({ name: 'empty.png', mimeType: 'image/png', buffer: png });
+    await expect(toast(page)).toHaveText('Штрихкод на фото не нашёлся');
   });
 
   // fixed (was a bug): `cameFromAdd` (module flag in FoodAdd.tsx) is set when a food row is opened from the add panel and only
