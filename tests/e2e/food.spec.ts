@@ -496,6 +496,30 @@ test.describe('Food diary', () => {
     }
   });
 
+  test('copy: only the checked products go; all are checked at first, none checked → «Выберите продукты»', async ({ authed: page, user }) => {
+    await addEntry(user.token, D, 'breakfast', 'Гречка варёная', 200);
+    await addEntry(user.token, D, 'breakfast', 'Куриная грудка', 100);
+    await open(page, `food/${D}`);
+    await meal(page, 'Завтрак').getByRole('button', { name: 'Скопировать приём пищи' }).click();
+    const cs = sheet(page, 'Копирование');
+    const buck = cs.getByRole('checkbox', { name: 'Гречка варёная' });
+    const chicken = cs.getByRole('checkbox', { name: 'Куриная грудка' });
+    await expect(buck).toHaveAttribute('aria-checked', 'true');
+    await expect(chicken).toHaveAttribute('aria-checked', 'true');
+    await expect(cs).toContainText(`${fmt(BUCK.k * 2 + 23 * 4 + 1.5 * 9)} ккал`);
+    await chicken.click();
+    await expect(chicken).toHaveAttribute('aria-checked', 'false');
+    await expect(cs).toContainText(`${fmt(BUCK.k * 2)} ккал`);
+    await buck.click();
+    await expect(cs.getByRole('button', { name: 'Выберите продукты' })).toBeDisabled();
+    await buck.click();
+    await cs.getByRole('button', { name: `Ужин, ${WD_SHORT[weekdayIdx(D)]} ${Number(D.slice(8))}`, exact: true }).click();
+    await cs.getByRole('button', { name: 'Скопировать в 1 приём' }).click();
+    await expect(toast(page)).toHaveText('Скопировано');
+    await expect(meal(page, 'Ужин')).toContainText('Гречка варёная');
+    await expect(meal(page, 'Ужин')).not.toContainText('Куриная грудка');
+  });
+
   test('«Библиотека»: only own products, newest first; none → only the way to search', async ({ authed: page, user }) => {
     await open(page, `food/${D}/add/lunch`);
     await page.getByRole('tab', { name: 'Библиотека' }).click();

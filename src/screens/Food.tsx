@@ -372,20 +372,22 @@ function CopySheet({ date, meal, entries, onClose }: { date: string; meal: Meal 
   const [mode, setMode] = useState<'append' | 'replace'>('append');
   const [busy, setBusy] = useState(false);
   const [all, setAll] = useState(false);
+  const [off, setOff] = useState<number[]>([]); // entries left out of the copy; all are copied at first
   // Week shown in the grid; selected cells stay selected while switching weeks (e.g. copy Sunday into next week).
   const [wk, setWk] = useState(() => weekStart(date));
-  useEffect(() => { setSel([]); setMode('append'); setAll(false); setWk(weekStart(date)); }, [meal, date]);
+  useEffect(() => { setSel([]); setMode('append'); setAll(false); setOff([]); setWk(weekStart(date)); }, [meal, date]);
   if (!meal) return null;
   const t = today();
   const days = weekDays(wk);
   const canPrev = addDays(wk, -1) >= t;
-  const mk = sumKcal(entries);
+  const picked = entries.filter((e) => !off.includes(e.id));
+  const mk = sumKcal(picked);
   const shown = all ? entries : entries.slice(0, SHOW_ITEMS);
   const n = sel.length;
   const run = async () => {
     setBusy(true);
     try {
-      await api('POST', '/diary/copy', { fromDate: date, meal, targets: sel.map((k) => { const [d, m] = k.split('|'); return { date: d, meal: m }; }), mode });
+      await api('POST', '/diary/copy', { fromDate: date, meal, targets: sel.map((k) => { const [d, m] = k.split('|'); return { date: d, meal: m }; }), mode, entryIds: picked.map((e) => e.id) });
       invalidate('/diary');
       toast('Скопировано');
       onClose();
@@ -398,13 +400,22 @@ function CopySheet({ date, meal, entries, onClose }: { date: string; meal: Meal 
         <span className="muted" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{fmt(mk)} ккал</span>
       </div>
       <div className="col" style={{ gap: 8 }}>
-        {shown.map((e) => (
-          <div key={e.id} className="row" style={{ minHeight: 48 }}>
-            <FoodArt kind={e.icon} size={40} />
-            <div className="grow"><div style={{ fontWeight: 700, fontSize: 15 }}>{e.name}</div><div className="sub">{amount(e)} · {e.dishId ? 'своё блюдо' : macroLine(entryMacros(e))}</div></div>
-            <b style={{ fontSize: 15 }}>{fmt(entryKcal(e))}</b>
-          </div>
-        ))}
+        {shown.map((e) => {
+          const on = !off.includes(e.id);
+          return (
+            <button key={e.id} type="button" role="checkbox" aria-checked={on} aria-label={e.name} className="row"
+              onClick={() => setOff((o) => (on ? [...o, e.id] : o.filter((x) => x !== e.id)))} style={{ minHeight: 48, gap: 12, textAlign: 'left', width: '100%' }}>
+              <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: 8, boxSizing: 'border-box', border: `2px solid ${on ? 'var(--acc)' : 'var(--track)'}`, background: on ? 'var(--acc)' : 'transparent', color: 'var(--onAcc)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                {on ? <Icon d="M5 12l5 5 9-10" size={16} /> : null}
+              </span>
+              <span className="row grow" style={{ gap: 12, minWidth: 0, opacity: on ? 1 : 0.45, transition: 'opacity .2s' }}>
+                <FoodArt kind={e.icon} size={40} />
+                <span className="grow" style={{ minWidth: 0 }}><span style={{ display: 'block', fontWeight: 700, fontSize: 15 }}>{e.name}</span><span className="sub" style={{ display: 'block' }}>{amount(e)} · {e.dishId ? 'своё блюдо' : macroLine(entryMacros(e))}</span></span>
+                <b style={{ fontSize: 15 }}>{fmt(entryKcal(e))}</b>
+              </span>
+            </button>
+          );
+        })}
         {entries.length > SHOW_ITEMS ? (
           <button className="muted" style={{ alignSelf: 'flex-start', fontWeight: 700, minHeight: 32 }} aria-expanded={all} onClick={() => setAll(!all)}>
             {all ? 'Свернуть' : `ещё ${entries.length - SHOW_ITEMS}`}
@@ -452,7 +463,9 @@ function CopySheet({ date, meal, entries, onClose }: { date: string; meal: Meal 
         <button aria-pressed={mode === 'append'} onClick={() => setMode('append')} style={{ height: 42, borderRadius: 9 }}>Добавить к еде</button>
         <button aria-pressed={mode === 'replace'} onClick={() => setMode('replace')} style={{ height: 42, borderRadius: 9 }}>Заменить</button>
       </div>
-      <button className="btn big" style={{ height: 58 }} disabled={!n || busy} onClick={run}>{n ? `Скопировать в ${n} ${plural(n, ['приём', 'приёма', 'приёмов'])}` : 'Выберите, куда скопировать'}</button>
+      <button className="btn big" style={{ height: 58 }} disabled={!n || !picked.length || busy} onClick={run}>
+        {!picked.length ? 'Выберите продукты' : n ? `Скопировать в ${n} ${plural(n, ['приём', 'приёма', 'приёмов'])}` : 'Выберите, куда скопировать'}
+      </button>
     </Sheet>
   );
 }

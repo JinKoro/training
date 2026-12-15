@@ -268,6 +268,24 @@ describe('diary copy', () => {
     expect((await bad(Array.from({ length: 29 }, (_, i) => ({ date: addDays(TODAY, i + 1), meal: 'lunch' })))).status).toBe(400);
   });
 
+  it('entryIds: only the chosen entries of the meal; an entry of another meal or user, or none → error', async () => {
+    const c = await newUser({}, TODAY);
+    const t1 = addDays(TODAY, 1);
+    const e1 = (await c.post('/diary', { date: TODAY, meal: 'breakfast', itemType: 'product', itemId: prod.id, grams: 100 })).body.entry;
+    await c.post('/diary', { date: TODAY, meal: 'breakfast', itemType: 'product', itemId: prod.id, grams: 50 });
+    const e3 = (await c.post('/diary', { date: TODAY, meal: 'breakfast', itemType: 'product', itemId: prod.id, grams: 30 })).body.entry;
+    const other = (await c.post('/diary', { date: TODAY, meal: 'lunch', itemType: 'product', itemId: prod.id, grams: 7 })).body.entry;
+    const copy = (entryIds: unknown) => c.post('/diary/copy', { fromDate: TODAY, meal: 'breakfast', targets: [{ date: t1, meal: 'dinner' }], entryIds });
+    expect((await copy([e3.id, e1.id])).status).toBe(200);
+    const got = (await c.get(`/diary?from=${t1}&to=${t1}`)).body.entries;
+    expect(got.map((e: any) => [e.meal, e.grams])).toEqual([['dinner', 100], ['dinner', 30]]);
+    expect((await copy([other.id])).body).toMatchObject({ error: 'invalid_entry', field: 'entryIds' });
+    const theirs = (await a.post('/diary', { date: TODAY, meal: 'breakfast', itemType: 'product', itemId: prod.id, grams: 5 })).body.entry;
+    expect((await copy([e1.id, theirs.id])).status).toBe(422);
+    expect((await copy([])).status).toBe(400);
+    expect((await copy(['x'])).status).toBe(400);
+  });
+
   it("copy only takes the caller's own entries", async () => {
     const c = await newUser({}, TODAY);
     await a.post('/diary', { date: TODAY, meal: 'snack', itemType: 'product', itemId: prod.id, grams: 100 });

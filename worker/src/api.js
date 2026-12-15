@@ -1285,10 +1285,18 @@ export async function handleApi(request, env, path) {
       const targets = [...new Map(pairs.map((x) => [`${x.date}|${x.meal}`, x])).values()];
       if (!targets.length) fail(400, 'invalid_array', field);
       for (const t of targets) if ((t.date === from && t.meal === meal) || t.date < today) fail(422, 'invalid_target', field);
-      const { results: src } = await env.DB.prepare(
+      const { results: all } = await env.DB.prepare(
         'SELECT * FROM diary_entries WHERE user_id = ? AND date = ? AND meal = ? ORDER BY position, id',
       ).bind(uid, from, meal).all();
-      if (!src.length) fail(400, 'empty_meal', 'meal');
+      if (!all.length) fail(400, 'empty_meal', 'meal');
+      // entryIds: only these entries of the meal (all of them when left out).
+      let src = all;
+      if (body.entryIds !== undefined) {
+        const ids = new Set(arr(body.entryIds, 'entryIds', { max: 200 }).map((x) => num(x, 'entryIds', { min: 1, int: true })));
+        if (!ids.size) fail(400, 'invalid_array', 'entryIds');
+        src = all.filter((e) => ids.has(e.id));
+        if (src.length !== ids.size) fail(422, 'invalid_entry', 'entryIds');
+      }
       const stmts = [];
       for (const { date: t, meal: tm } of targets) {
         if (mode === 'replace') stmts.push(env.DB.prepare('DELETE FROM diary_entries WHERE user_id = ? AND date = ? AND meal = ?').bind(uid, t, tm));
