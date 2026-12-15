@@ -114,3 +114,12 @@ export const simpleWorkout = (over: Record<string, unknown> = {}) => ({
   exercises: [{ exerciseId: null, name: 'Отжимания', type: 'weight_reps', rest: 60, sets: [{ plannedWeight: null, plannedReps: 10 }, { plannedWeight: null, plannedReps: 10 }] }],
   ...over,
 });
+
+/** Rows of a query on the local test database. */
+export function localSql<T = any>(sql: string): T[] {
+  const state = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.state');
+  const out = execSync(`npx wrangler@4 d1 execute training --local --json --persist-to ${JSON.stringify(state)} --command ${JSON.stringify(sql)}`, {
+    cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../worker'), stdio: 'pipe', env: { ...process.env, CI: '1' },
+  }).toString();
+  return JSON.parse(out)[0].results;
+}

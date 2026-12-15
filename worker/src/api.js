@@ -2,6 +2,7 @@ import { fail, json, readJson } from './http.js';
 import {
   createSession, deleteOtherSessions, deleteSession, hashPassword, requireUser, verifyPassword,
 } from './auth.js';
+import { logLogin, markDay } from './track.js';
 import { confirmByGoogle, findFlow, googleCallback, spendFlow, startGoogle } from './google.js';
 import { EMAIL_RE, arr, day, isDay, macros, num, oneOf, str } from './validate.js';
 import { SUB_IDS, SUB_NAMES, guessSub } from './categories.js';
@@ -541,7 +542,7 @@ const metricOf = (m) => (CIRCS.includes(m) || m in PROFILE_METRICS ? m : fail(40
 const isDemo = (env, user) => !!env.DEMO_EMAIL && user.email === env.DEMO_EMAIL;
 
 /** The user for an e-mail and password, or 401; limits failed tries per e-mail and per address in LOGIN_WINDOW. */
-async function passwordLogin(env, request, email, password) {
+async function passwordLogin(env, request, email, password, method = 'password') {
   const now = Date.now();
   const keys = [['e:' + email, LOGIN_MAX_EMAIL], ['ip:' + (request.headers.get('CF-Connecting-IP') ?? 'local'), LOGIN_MAX_IP]];
   const { results: tries } = await env.DB.prepare('SELECT key, count, window_start FROM login_attempts WHERE key IN (?, ?)')
@@ -557,6 +558,7 @@ async function passwordLogin(env, request, email, password) {
     await env.DB.batch(keys.map(([k]) => env.DB.prepare(`INSERT INTO login_attempts (key, count, window_start) VALUES (?, 1, ?)
       ON CONFLICT (key) DO UPDATE SET count = CASE WHEN ? - window_start >= ? THEN 1 ELSE count + 1 END,
         window_start = CASE WHEN ? - window_start >= ? THEN ? ELSE window_start END`).bind(k, now, now, LOGIN_WINDOW, now, LOGIN_WINDOW, now)));
+    await logLogin(env, request, { userId: user?.id ?? null, method, ok: false });
     fail(401, 'bad_credentials');
   }
   await env.DB.prepare('DELETE FROM login_attempts WHERE key = ?').bind(keys[0][0]).run();
@@ -594,17 +596,20 @@ export async function handleApi(request, env, path) {
       ).bind(email, hash, salt, goal, now).first();
       await writeProfile(env, user.id, today, profile);
       if (norms) await env.DB.batch(normStatements(env, user.id, today, norms));
+      await logLogin(env, request, { userId: user.id, method: 'register', ok: true });
       return ok({ token: await createSession(env, user.id) }, 201);
     }
     if (method === 'POST' && seg[1] === 'login') {
       const body = await readJson(request);
       const email = String(body.email ?? '').trim().toLowerCase().slice(0, 200);
       const user = await passwordLogin(env, request, email, body.password);
+      await logLogin(env, request, { userId: user.id, method: 'password', ok: true });
       return ok({ token: await createSession(env, user.id) });
     }
     if (method === 'POST' && seg[1] === 'demo') {
       const user = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(env.DEMO_EMAIL ?? '').first();
       if (!user) fail(404, 'not_found');
+      await logLogin(env, request, { userId: user.id, method: 'demo', ok: true });
       return ok({ token: await createSession(env, user.id) });
     }
     if (method === 'POST' && seg[1] === 'google' && seg[2] === 'start') {
@@ -618,6 +623,7 @@ export async function handleApi(request, env, path) {
       const linked = await env.DB.prepare('SELECT id FROM users WHERE google_sub = ?').bind(flow.sub).first();
       if (linked) {
         await spendFlow(env, flow);
+        await logLogin(env, request, { userId: linked.id, method: 'google', ok: true });
         return ok({ token: await createSession(env, linked.id), isNew: false });
       }
       const same = await env.DB.prepare('SELECT id, password_hash, google_sub FROM users WHERE email = ?').bind(flow.email).first();
@@ -625,9 +631,10 @@ export async function handleApi(request, env, path) {
         // E-mails are not verified at sign-up, so the account may be somebody else's: link only after its password.
         if (!same.password_hash || same.google_sub) fail(409, 'email_taken', 'email');
         if (body.password === undefined) return ok({ needPassword: true, email: flow.email });
-        await passwordLogin(env, request, flow.email, body.password);
+        await passwordLogin(env, request, flow.email, body.password, 'google');
         await spendFlow(env, flow);
         await env.DB.prepare('UPDATE users SET google_sub = ? WHERE id = ?').bind(flow.sub, same.id).run();
+        await logLogin(env, request, { userId: same.id, method: 'google', ok: true });
         return ok({ token: await createSession(env, same.id), isNew: false });
       }
       await spendFlow(env, flow);
@@ -635,6 +642,7 @@ export async function handleApi(request, env, path) {
         "INSERT INTO users (email, password_hash, password_salt, google_sub, goal, created_at, theme) VALUES (?, '', '', ?, 'keep', ?, 'light') RETURNING id",
       ).bind(flow.email, flow.sub, now).first();
       await writeProfile(env, made.id, today, { name: flow.name });
+      await logLogin(env, request, { userId: made.id, method: 'register_google', ok: true });
       return ok({ token: await createSession(env, made.id), isNew: true }, 201);
     }
     if (method === 'POST' && seg[1] === 'logout') {
@@ -646,6 +654,7 @@ export async function handleApi(request, env, path) {
 
   const user = await requireUser(env, request);
   const uid = user.id;
+  await markDay(env, request, uid, today);
   const admin = user.role === 'admin'; // may change and delete any product
 
   // --- me ---
