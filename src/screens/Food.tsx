@@ -190,13 +190,13 @@ export function FoodScreen({ date }: { date?: string }) {
         const open = !folded.includes(m);
         const [p, f, c] = sumMacros(list.map(entryMacros));
         return (
-          <div key={m} className="card col a-in" style={{ borderRadius: 22, padding: '10px 12px', gap: open ? 8 : 10 }}>
+          <div key={m} className="card col a-in" style={{ borderRadius: 22, padding: '10px 12px', gap: 0 }}>
             <div className="row">
               <button aria-expanded={open} aria-label={`${MEAL_RU[m]}: ${open ? 'свернуть' : 'показать продукты'}`}
                 onClick={() => setFolded(open ? [...folded, m] : folded.filter((x) => x !== m))}
                 style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 40, minWidth: 0, textAlign: 'left' }}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
-                  style={{ flex: 'none', transition: 'transform .2s', transform: `rotate(${open ? 90 : 0}deg)` }}><path d="M9 6l6 6-6 6" /></svg>
+                  style={{ flex: 'none', transition: `transform ${FOLD_MS}ms ${FOLD_EASE}`, transform: `rotate(${open ? 90 : 0}deg)` }}><path d="M9 6l6 6-6 6" /></svg>
                 <b style={{ fontSize: 17 }}>{MEAL_RU[m]}</b>
               </button>
               <span className="grow" />
@@ -204,8 +204,8 @@ export function FoodScreen({ date }: { date?: string }) {
               <button aria-label="Скопировать приём пищи" disabled={!list.length} onClick={() => setCopy(m)} style={{ width: 40, height: 40, borderRadius: 20, border: '1px solid var(--track)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', opacity: list.length ? 1 : 0.35 }}><Icon d={COPY_ICON} size={18} /></button>
               <a aria-label="Добавить" href={`#/food/${d}/add/${m}`} style={{ width: 40, height: 40, borderRadius: 20, background: 'var(--acc)', color: 'var(--onAcc)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, fontWeight: 800 }}>+</a>
             </div>
-            {open || !list.length ? null : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginTop: 4 }}>
+            <Fold show={!open && !!list.length} pad={14}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
                 {([['Б', p, COLORS[0]], ['Ж', f, COLORS[1]], ['У', c, COLORS[2]]] as const).map(([l, g, col]) => (
                   <span key={l} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 14, whiteSpace: 'nowrap' }}>
                     <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: col, flex: 'none' }} />
@@ -214,8 +214,10 @@ export function FoodScreen({ date }: { date?: string }) {
                   </span>
                 ))}
               </div>
-            )}
-            {open ? list.map((e) => {
+            </Fold>
+            <Fold show={open && !!list.length} pad={8}>
+            <div className="col" style={{ gap: 8 }}>
+            {list.map((e) => {
               const mm = entryMacros(e);
               return (
                 <SwipeToDelete key={e.id} onDelete={() => deleteEntry(e)} onTap={() => setEdit(e)}>
@@ -224,8 +226,10 @@ export function FoodScreen({ date }: { date?: string }) {
                   <b style={{ fontSize: 15 }}>{fmt(entryKcal(e))}</b>
                 </SwipeToDelete>
               );
-            }) : null}
-            {open && list.length ? <a className="btn ghost" href={`#/food/${d}/dish/${m}/from-meal`} style={{ height: 48, borderRadius: 18, fontSize: 15 }}>+ Создать блюдо</a> : null}
+            })}
+            {list.length ? <a className="btn ghost" href={`#/food/${d}/dish/${m}/from-meal`} style={{ height: 48, borderRadius: 18, fontSize: 15 }}>+ Создать блюдо</a> : null}
+            </div>
+            </Fold>
           </div>
         );
   });
@@ -253,6 +257,19 @@ export function FoodScreen({ date }: { date?: string }) {
       {meals}
       {sheets}
     </Screen>
+  );
+}
+
+const FOLD_MS = 280;
+const FOLD_EASE = 'cubic-bezier(.2,.8,.2,1)';
+/** Opens and closes its content smoothly: the row grows from 0 to the content's height. Closed content is hidden once it has shut, and inert. */
+function Fold({ show, pad, children }: { show: boolean; pad: number; children: React.ReactNode }) {
+  return (
+    <div aria-hidden={!show} {...(show ? {} : { inert: '' })}
+      style={{ display: 'grid', gridTemplateRows: show ? '1fr' : '0fr', opacity: show ? 1 : 0, visibility: show ? 'visible' : 'hidden',
+        transition: `grid-template-rows ${FOLD_MS}ms ${FOLD_EASE}, opacity ${FOLD_MS}ms ease, visibility ${FOLD_MS}ms` }}>
+      <div style={{ overflow: 'hidden', minHeight: 0 }}><div style={{ paddingTop: pad }}>{children}</div></div>
+    </div>
   );
 }
 
