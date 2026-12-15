@@ -93,7 +93,7 @@ export function ProfileScreen() {
     <Screen>
       {head}{theme}{menu}
       <div className="list">
-        <button type="button" style={{ fontWeight: 700 }} onClick={() => void logout()}><span className="grow">Выйти</span></button>
+        <button type="button" style={{ fontWeight: 700 }} onClick={() => void logout()}><span className="grow" style={{ color: 'var(--warnT)' }}>Выйти</span></button>
       </div>
     </Screen>
   );

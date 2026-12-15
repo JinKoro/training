@@ -219,6 +219,9 @@ test.describe('Login / logout', () => {
     await expect(page.getByRole('button', { name: 'Выйти' })).toHaveCount(1);
     await expect(page.locator('.list > *').last()).toHaveText('Выйти');
     await expect(page.locator('.list > *').nth(-2)).toContainText('Удалить аккаунт');
+    // red, the same colour as «Удалить аккаунт»
+    const red = await page.getByText('Удалить аккаунт').evaluate((e) => getComputedStyle(e).color);
+    await expect(page.getByText('Выйти', { exact: true })).toHaveCSS('color', red);
     await page.getByRole('button', { name: 'Выйти' }).click();
     await expect(page).toHaveURL(/#\/login/);
     await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
