@@ -112,6 +112,8 @@ export function FoodScreen({ date }: { date?: string }) {
   const data = useDays(days);
   const [edit, setEdit] = useState<Entry | null>(null);
   const [copy, setCopy] = useState<Meal | null>(null);
+  // Meals the person folded on this screen; every meal starts open.
+  const [folded, setFolded] = useState<Meal[]>([]);
   useEffect(() => { resetAdded(); }, []);
 
   if (data.error) return <Screen title="Еда"><ErrorBox error={data.error} retry={data.reload} /></Screen>;
@@ -185,15 +187,24 @@ export function FoodScreen({ date }: { date?: string }) {
   const meals = MEALS.map((m) => {
         const list = byMeal(m);
         const mk = sumKcal(list);
+        const open = !folded.includes(m);
+        const [p, f, c] = sumMacros(list.map(entryMacros));
         return (
-          <div key={m} className="card col a-in" style={{ borderRadius: 22, padding: '10px 12px', gap: 8 }}>
+          <div key={m} className="card col a-in" style={{ borderRadius: 22, padding: '10px 12px', gap: open ? 8 : 10 }}>
             <div className="row">
-              <b className="grow" style={{ fontSize: 17 }}>{MEAL_RU[m]}</b>
+              <button className="grow" aria-expanded={open} aria-label={`${MEAL_RU[m]}: ${open ? 'свернуть' : 'показать продукты'}`}
+                onClick={() => setFolded(open ? [...folded, m] : folded.filter((x) => x !== m))}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 40, minWidth: 0, textAlign: 'left' }}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+                  style={{ flex: 'none', transition: 'transform .2s', transform: `rotate(${open ? 90 : 0}deg)` }}><path d="M9 6l6 6-6 6" /></svg>
+                <b style={{ fontSize: 17 }}>{MEAL_RU[m]}</b>
+              </button>
               <span className="muted" style={{ fontWeight: 700 }}>{fmt(mk)} ккал</span>
               <button aria-label="Скопировать приём пищи" disabled={!list.length} onClick={() => setCopy(m)} style={{ width: 40, height: 40, borderRadius: 20, border: '1px solid var(--track)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', opacity: list.length ? 1 : 0.35 }}><Icon d={COPY_ICON} size={18} /></button>
               <a aria-label="Добавить" href={`#/food/${d}/add/${m}`} style={{ width: 40, height: 40, borderRadius: 20, background: 'var(--acc)', color: 'var(--onAcc)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, fontWeight: 800 }}>+</a>
             </div>
-            {list.map((e) => {
+            {open ? null : <div className="sub num" style={{ paddingLeft: 26, marginTop: -10 }}>Б {fmt(p)} · Ж {fmt(f)} · У {fmt(c)}</div>}
+            {open ? list.map((e) => {
               const mm = entryMacros(e);
               return (
                 <SwipeToDelete key={e.id} onDelete={() => deleteEntry(e)} onTap={() => setEdit(e)}>
@@ -202,8 +213,8 @@ export function FoodScreen({ date }: { date?: string }) {
                   <b style={{ fontSize: 15 }}>{fmt(entryKcal(e))}</b>
                 </SwipeToDelete>
               );
-            })}
-            {list.length ? <a className="btn ghost" href={`#/food/${d}/dish/${m}/from-meal`} style={{ height: 48, borderRadius: 18, fontSize: 15 }}>+ Создать блюдо</a> : null}
+            }) : null}
+            {open && list.length ? <a className="btn ghost" href={`#/food/${d}/dish/${m}/from-meal`} style={{ height: 48, borderRadius: 18, fontSize: 15 }}>+ Создать блюдо</a> : null}
           </div>
         );
   });
