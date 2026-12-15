@@ -239,6 +239,35 @@ describe('diary copy', () => {
     expect((await c.post('/diary/copy', { fromDate: TODAY, meal: 'breakfast', mode: 'merge', toDates: [t1] })).status).toBe(400);
   });
 
+  it('targets: into any meal of any day from today on, the same day too; replace per target; the source itself or a past day → 422', async () => {
+    const c = await newUser({}, TODAY);
+    const t1 = addDays(TODAY, 1);
+    await c.post('/diary', { date: TODAY, meal: 'breakfast', itemType: 'product', itemId: prod.id, grams: 100 });
+    await c.post('/diary', { date: TODAY, meal: 'breakfast', itemType: 'product', itemId: prod.id, grams: 50 });
+    await c.post('/diary', { date: t1, meal: 'snack', itemType: 'product', itemId: prod.id, grams: 7 });
+    const targets = [{ date: TODAY, meal: 'lunch' }, { date: t1, meal: 'breakfast' }, { date: t1, meal: 'breakfast' }, { date: t1, meal: 'snack' }];
+    expect((await c.post('/diary/copy', { fromDate: TODAY, meal: 'breakfast', targets })).status).toBe(200);
+    const meals = async (d: string) => {
+      const es = (await c.get(`/diary?from=${d}&to=${d}`)).body.entries;
+      const out: Record<string, number[]> = {};
+      for (const e of es) (out[e.meal] ??= []).push(e.grams);
+      return out;
+    };
+    expect(await meals(TODAY)).toEqual({ breakfast: [100, 50], lunch: [100, 50] });
+    expect(await meals(t1)).toEqual({ breakfast: [100, 50], snack: [7, 100, 50] });
+    await c.post('/diary/copy', { fromDate: TODAY, meal: 'breakfast', targets: [{ date: t1, meal: 'snack' }], mode: 'replace' });
+    expect((await meals(t1)).snack).toEqual([100, 50]);
+    expect(await meals(TODAY)).toEqual({ breakfast: [100, 50], lunch: [100, 50] });
+
+    const bad = (targets: unknown) => c.post('/diary/copy', { fromDate: TODAY, meal: 'breakfast', targets });
+    expect((await bad([{ date: TODAY, meal: 'breakfast' }])).body).toMatchObject({ error: 'invalid_target', field: 'targets' });
+    expect((await bad([{ date: addDays(TODAY, -1), meal: 'lunch' }])).status).toBe(422);
+    expect((await bad([{ date: t1, meal: 'brunch' }])).status).toBe(400);
+    expect((await bad([{ date: 'soon', meal: 'lunch' }])).status).toBe(400);
+    expect((await bad([])).status).toBe(400);
+    expect((await bad(Array.from({ length: 29 }, (_, i) => ({ date: addDays(TODAY, i + 1), meal: 'lunch' })))).status).toBe(400);
+  });
+
   it("copy only takes the caller's own entries", async () => {
     const c = await newUser({}, TODAY);
     await a.post('/diary', { date: TODAY, meal: 'snack', itemType: 'product', itemId: prod.id, grams: 100 });

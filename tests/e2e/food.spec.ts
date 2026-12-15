@@ -442,15 +442,23 @@ test.describe('Food diary', () => {
     await meal(page, 'Обед').getByRole('button', { name: 'Скопировать приём пищи' }).click();
     const cs = sheet(page, 'Копирование');
     await expect(cs).toContainText('Скопировать обед');
-    await expect(cs).toContainText(`Гречка варёная · ${fmt(BUCK.k * 2)} ккал`);
-    const dayBtn = (d: string) => cs.getByRole('button', { name: new RegExp(`^${WD_SHORT[weekdayIdx(d)]}\\s?${Number(d.slice(8))}$`) });
+    await expect(cs).toContainText(`${fmt(BUCK.k * 2)} ккал`);
+    await expect(cs).toContainText('Гречка варёная');
+    await expect(cs).toContainText('200 г');
+    // a cell of the days × meals grid
+    const cell = (m: string, d: string) => cs.getByRole('button', { name: `${m}, ${WD_SHORT[weekdayIdx(d)]} ${Number(d.slice(8))}`, exact: true });
+    await expect(cs.getByRole('img', { name: `Обед, ${WD_SHORT[weekdayIdx(D)]} ${Number(D.slice(8))}: копируем отсюда` })).toBeVisible();
+    await expect(cs.getByRole('button', { name: 'Выберите, куда скопировать' })).toBeDisabled();
     // check yesterday while its week is shown (on a Sunday tomorrow is in the next week)
-    if (weekStart(y) === weekStart(D)) await expect(dayBtn(y)).toBeDisabled();
+    if (weekStart(y) === weekStart(D)) await expect(cell('Ужин', y)).toBeDisabled();
+    // today's dinner: another meal of the same day
+    await cell('Ужин', D).click();
+    await expect(cell('Ужин', D)).toHaveAttribute('aria-pressed', 'true');
     if (weekStart(tm) !== weekStart(D)) await cs.getByRole('button', { name: 'Следующая неделя' }).click();
-    await dayBtn(tm).click();
-    await expect(dayBtn(tm)).toHaveAttribute('aria-pressed', 'true');
-    await cs.getByRole('button', { name: 'Скопировать в 1 день' }).click();
+    await cell('Обед', tm).click();
+    await cs.getByRole('button', { name: 'Скопировать в 2 приёма' }).click();
     await expect(toast(page)).toHaveText('Скопировано');
+    await expect(meal(page, 'Ужин')).toContainText('Гречка варёная');
     await open(page, `food/${tm}`);
     await expect(page.getByRole('heading', { name: `Завтра, ${dayMonth(tm)}` })).toBeVisible();
     await expect(meal(page, 'Обед')).toContainText('Гречка варёная');

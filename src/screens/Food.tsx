@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../app-context';
 import { api } from '../lib/api';
 import { MEALS, MEAL_RU, entryKcal, entryMacros, fmt, fmt1, fmtG, gramsIn, fmtKcal, kcal, kcal100, kcalTenths, macroLine, sumKcal, sumMacros, weekRange, dayState } from '../lib/calc';
@@ -364,22 +364,28 @@ export function Tiles({ m, k, big, tenths }: { m: [number, number, number]; k: n
   );
 }
 
+const SHOW_ITEMS = 3; // copy sheet: more products than this fold under «ещё N»
+
+/** Copy a meal into any meals of any days from today on: a grid of days × meals, the source cell marked. */
 function CopySheet({ date, meal, entries, onClose }: { date: string; meal: Meal | null; entries: Entry[]; onClose: () => void }) {
-  const [sel, setSel] = useState<string[]>([]);
+  const [sel, setSel] = useState<string[]>([]); // `${date}|${meal}`
   const [mode, setMode] = useState<'append' | 'replace'>('append');
   const [busy, setBusy] = useState(false);
-  // Week shown in the picker; selected days stay selected while switching weeks (e.g. copy Sunday into next week).
+  const [all, setAll] = useState(false);
+  // Week shown in the grid; selected cells stay selected while switching weeks (e.g. copy Sunday into next week).
   const [wk, setWk] = useState(() => weekStart(date));
-  useEffect(() => { setSel([]); setMode('append'); setWk(weekStart(date)); }, [meal, date]);
+  useEffect(() => { setSel([]); setMode('append'); setAll(false); setWk(weekStart(date)); }, [meal, date]);
   if (!meal) return null;
   const t = today();
   const days = weekDays(wk);
   const canPrev = addDays(wk, -1) >= t;
   const mk = sumKcal(entries);
+  const shown = all ? entries : entries.slice(0, SHOW_ITEMS);
+  const n = sel.length;
   const run = async () => {
     setBusy(true);
     try {
-      await api('POST', '/diary/copy', { fromDate: date, meal, toDates: sel, mode });
+      await api('POST', '/diary/copy', { fromDate: date, meal, targets: sel.map((k) => { const [d, m] = k.split('|'); return { date: d, meal: m }; }), mode });
       invalidate('/diary');
       toast('Скопировано');
       onClose();
@@ -387,30 +393,66 @@ function CopySheet({ date, meal, entries, onClose }: { date: string; meal: Meal 
   };
   return (
     <Sheet open onClose={onClose} label="Копирование">
-      <b className="display" style={{ fontSize: 22 }}>Скопировать {MEAL_RU[meal].toLowerCase()}</b>
-      <span className="muted ell">{entries.map((e) => e.name).join(', ')} · {fmt(mk)} ккал</span>
+      <div className="between" style={{ alignItems: 'baseline' }}>
+        <b className="display" style={{ fontSize: 22 }}>Скопировать {MEAL_RU[meal].toLowerCase()}</b>
+        <span className="muted" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{fmt(mk)} ккал</span>
+      </div>
+      <div className="col" style={{ gap: 8 }}>
+        {shown.map((e) => (
+          <div key={e.id} className="row" style={{ minHeight: 48 }}>
+            <FoodArt kind={e.icon} size={40} />
+            <div className="grow"><div style={{ fontWeight: 700, fontSize: 15 }}>{e.name}</div><div className="sub">{amount(e)} · {e.dishId ? 'своё блюдо' : macroLine(entryMacros(e))}</div></div>
+            <b style={{ fontSize: 15 }}>{fmt(entryKcal(e))}</b>
+          </div>
+        ))}
+        {entries.length > SHOW_ITEMS ? (
+          <button className="muted" style={{ alignSelf: 'flex-start', fontWeight: 700, minHeight: 32 }} aria-expanded={all} onClick={() => setAll(!all)}>
+            {all ? 'Свернуть' : `ещё ${entries.length - SHOW_ITEMS}`}
+          </button>
+        ) : null}
+      </div>
       <div className="between">
         <button className="icon-btn" aria-label="Прошлая неделя" disabled={!canPrev} onClick={() => setWk(addDays(wk, -7))} style={{ background: 'var(--bg)', opacity: canPrev ? 1 : 0.4 }}>‹</button>
         <b>{weekRange(wk)}</b>
         <button className="icon-btn" aria-label="Следующая неделя" onClick={() => setWk(addDays(wk, 7))} style={{ background: 'var(--bg)' }}>›</button>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 5 }}>
-        {days.map((x, i) => {
-          const disabled = x < t || x === date;
-          const on = sel.includes(x);
-          return (
-            <button key={x} disabled={disabled} aria-pressed={on} onClick={() => setSel((s) => (on ? s.filter((y) => y !== x) : [...s, x]))} style={{
-              height: 62, borderRadius: 18, fontWeight: 800, opacity: disabled ? 0.45 : 1, background: on ? 'var(--acc)' : 'var(--bg)', color: on ? 'var(--onAcc)' : 'var(--ink)',
-              border: x === t ? '2px solid #8A857E' : 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-            }}><span style={{ fontSize: 13 }}>{WD_SHORT[i]}</span><span style={{ fontSize: 16 }}>{fromDay(x).getDate()}</span></button>
-          );
-        })}
+      <div role="group" aria-label="Куда скопировать" style={{ display: 'grid', gridTemplateColumns: '66px repeat(7, minmax(0, 1fr))', gap: 5 }}>
+        <span />
+        {days.map((x, i) => (
+          <span key={x} style={{ textAlign: 'center', fontWeight: 800, fontSize: 12, lineHeight: 1.2, opacity: x < t ? 0.45 : 1 }}>
+            <span className="muted">{WD_SHORT[i]}</span><br />{fromDay(x).getDate()}
+          </span>
+        ))}
+        {MEALS.map((m) => (
+          <Fragment key={m}>
+            <span style={{ fontWeight: 800, fontSize: 13, alignSelf: 'center' }}>{MEAL_RU[m]}</span>
+            {days.map((x, i) => {
+              const label = `${MEAL_RU[m]}, ${WD_SHORT[i]} ${fromDay(x).getDate()}`;
+              if (x === date && m === meal) {
+                return (
+                  <span key={x} role="img" aria-label={`${label}: копируем отсюда`} style={{ height: 44, borderRadius: 12, border: '2px dashed var(--acc)', color: 'var(--acc)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon d={COPY_ICON} size={18} />
+                  </span>
+                );
+              }
+              const k = `${x}|${m}`;
+              const on = sel.includes(k);
+              const past = x < t;
+              return (
+                <button key={x} disabled={past} aria-pressed={on} aria-label={label} onClick={() => setSel((s) => (on ? s.filter((y) => y !== k) : [...s, k]))}
+                  style={{ height: 44, borderRadius: 12, background: on ? 'var(--acc)' : 'var(--bg)', color: 'var(--onAcc)', opacity: past ? 0.4 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {on ? <Icon d="M5 12l5 5 9-10" size={16} /> : null}
+                </button>
+              );
+            })}
+          </Fragment>
+        ))}
       </div>
       <div className="seg" style={{ background: 'var(--bg)', padding: 3, borderRadius: 12 }}>
         <button aria-pressed={mode === 'append'} onClick={() => setMode('append')} style={{ height: 42, borderRadius: 9 }}>Добавить к еде</button>
         <button aria-pressed={mode === 'replace'} onClick={() => setMode('replace')} style={{ height: 42, borderRadius: 9 }}>Заменить</button>
       </div>
-      <button className="btn big" style={{ height: 58 }} disabled={!sel.length || busy} onClick={run}>{sel.length ? `Скопировать в ${sel.length} ${plural(sel.length, ['день', 'дня', 'дней'])}` : 'Скопировать'}</button>
+      <button className="btn big" style={{ height: 58 }} disabled={!n || busy} onClick={run}>{n ? `Скопировать в ${n} ${plural(n, ['приём', 'приёма', 'приёмов'])}` : 'Выберите, куда скопировать'}</button>
     </Sheet>
   );
 }

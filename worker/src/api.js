@@ -1277,20 +1277,25 @@ export async function handleApi(request, env, path) {
       const from = day(body.fromDate, 'fromDate');
       const meal = oneOf(body.meal, 'meal', MEALS);
       const mode = oneOf(body.mode ?? 'append', 'mode', ['append', 'replace']);
-      const targets = [...new Set(arr(body.toDates, 'toDates', { max: 14 }).map((d) => day(d, 'toDates')))];
-      if (!targets.length) fail(400, 'invalid_array', 'toDates');
-      for (const t of targets) if (t === from || t < today) fail(422, 'invalid_target', 'toDates');
+      // targets: [{ date, meal }], any meal of any day from today on; the older toDates form copies into the same meal.
+      const pairs = body.targets !== undefined
+        ? arr(body.targets, 'targets', { max: 28 }).map((x) => ({ date: day(x?.date, 'targets'), meal: oneOf(x?.meal, 'targets', MEALS) }))
+        : arr(body.toDates, 'toDates', { max: 14 }).map((d) => ({ date: day(d, 'toDates'), meal }));
+      const field = body.targets !== undefined ? 'targets' : 'toDates';
+      const targets = [...new Map(pairs.map((x) => [`${x.date}|${x.meal}`, x])).values()];
+      if (!targets.length) fail(400, 'invalid_array', field);
+      for (const t of targets) if ((t.date === from && t.meal === meal) || t.date < today) fail(422, 'invalid_target', field);
       const { results: src } = await env.DB.prepare(
         'SELECT * FROM diary_entries WHERE user_id = ? AND date = ? AND meal = ? ORDER BY position, id',
       ).bind(uid, from, meal).all();
       if (!src.length) fail(400, 'empty_meal', 'meal');
       const stmts = [];
-      for (const t of targets) {
-        if (mode === 'replace') stmts.push(env.DB.prepare('DELETE FROM diary_entries WHERE user_id = ? AND date = ? AND meal = ?').bind(uid, t, meal));
+      for (const { date: t, meal: tm } of targets) {
+        if (mode === 'replace') stmts.push(env.DB.prepare('DELETE FROM diary_entries WHERE user_id = ? AND date = ? AND meal = ?').bind(uid, t, tm));
         src.forEach((e, k) => stmts.push(env.DB.prepare(
           `INSERT INTO diary_entries (user_id, date, meal, position, product_id, dish_id, grams, portions, name, icon, protein, fat, carbs, kcal, portion_name, portion_g, created_at, custom)
            VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM diary_entries WHERE user_id = ? AND date = ? AND meal = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(uid, t, meal, uid, t, meal, e.product_id, e.dish_id, e.grams, e.portions, e.name, e.icon, e.protein, e.fat, e.carbs, e.kcal, e.portion_name, e.portion_g, now + k, e.custom ?? 0)));
+        ).bind(uid, t, tm, uid, t, tm, e.product_id, e.dish_id, e.grams, e.portions, e.name, e.icon, e.protein, e.fat, e.carbs, e.kcal, e.portion_name, e.portion_g, now + k, e.custom ?? 0)));
       }
       await env.DB.batch(stmts);
       return ok();
