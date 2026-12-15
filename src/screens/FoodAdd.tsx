@@ -236,7 +236,7 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
           if (!list.length) return null;
           return (
             <div key={mm} className="col">
-              <div className="col" style={{ borderBottom: '1px solid var(--line)', paddingBottom: 6 }}>
+              <div className="between" style={{ alignItems: 'baseline', borderBottom: '1px solid var(--line)', paddingBottom: 6 }}>
                 <b style={{ fontSize: 16 }}>{MEAL_RU[mm]}</b><span className="muted" style={{ fontSize: 13, fontWeight: 700 }}>{fmt(sumKcal(list))} ккал</span>
               </div>
               {list.map((e) => {
