@@ -192,18 +192,29 @@ export function FoodScreen({ date }: { date?: string }) {
         return (
           <div key={m} className="card col a-in" style={{ borderRadius: 22, padding: '10px 12px', gap: open ? 8 : 10 }}>
             <div className="row">
-              <button className="grow" aria-expanded={open} aria-label={`${MEAL_RU[m]}: ${open ? 'свернуть' : 'показать продукты'}`}
+              <button aria-expanded={open} aria-label={`${MEAL_RU[m]}: ${open ? 'свернуть' : 'показать продукты'}`}
                 onClick={() => setFolded(open ? [...folded, m] : folded.filter((x) => x !== m))}
                 style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 40, minWidth: 0, textAlign: 'left' }}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
                   style={{ flex: 'none', transition: 'transform .2s', transform: `rotate(${open ? 90 : 0}deg)` }}><path d="M9 6l6 6-6 6" /></svg>
                 <b style={{ fontSize: 17 }}>{MEAL_RU[m]}</b>
               </button>
+              <span className="grow" />
               <span className="muted" style={{ fontWeight: 700 }}>{fmt(mk)} ккал</span>
               <button aria-label="Скопировать приём пищи" disabled={!list.length} onClick={() => setCopy(m)} style={{ width: 40, height: 40, borderRadius: 20, border: '1px solid var(--track)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', opacity: list.length ? 1 : 0.35 }}><Icon d={COPY_ICON} size={18} /></button>
               <a aria-label="Добавить" href={`#/food/${d}/add/${m}`} style={{ width: 40, height: 40, borderRadius: 20, background: 'var(--acc)', color: 'var(--onAcc)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, fontWeight: 800 }}>+</a>
             </div>
-            {open ? null : <div className="sub num" style={{ paddingLeft: 26, marginTop: -10 }}>Б {fmt(p)} · Ж {fmt(f)} · У {fmt(c)}</div>}
+            {open || !list.length ? null : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginTop: 4 }}>
+                {([['Б', p, COLORS[0]], ['Ж', f, COLORS[1]], ['У', c, COLORS[2]]] as const).map(([l, g, col]) => (
+                  <span key={l} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 14, whiteSpace: 'nowrap' }}>
+                    <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: col, flex: 'none' }} />
+                    <span className="muted" style={{ fontWeight: 700 }}>{l}</span>
+                    <b className="num">{fmt(g)} г</b>
+                  </span>
+                ))}
+              </div>
+            )}
             {open ? list.map((e) => {
               const mm = entryMacros(e);
               return (
