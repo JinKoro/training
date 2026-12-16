@@ -642,7 +642,8 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
     } catch { setSource('Не получилось распознать фото'); } finally { setOcr(null); }
   };
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => { setF((x) => ({ ...x, [k]: e.target.value })); if (k === 'barcode') { setDup(null); setDupSame(false); } };
-  const okMacro = (s: string) => s.trim() !== '' && /^\d{1,3}([.,]\d)?$/.test(s.trim()) && n(s) <= 100;
+  // An empty nutrient is 0 (a label that prints only protein and fat).
+  const okMacro = (s: string) => s.trim() === '' || (/^\d{1,3}([.,]\d)?$/.test(s.trim()) && n(s) <= 100);
   const touched = (s: string) => s.trim() !== '';
   const errs = {
     name: f.name.trim().length < 2 || f.name.trim().length > 80,

@@ -111,6 +111,11 @@ test.describe('Food diary', () => {
     await expect(save).toBeDisabled(); // name too short
     await page.getByLabel('Название').fill('Батончик тестовый');
     await expect(page.getByText('В библиотеке: Батончик тестовый')).toBeVisible();
+    // a nutrient left empty is 0 (a label with protein and fat only)
+    await page.getByLabel('Углеводы, г').fill('');
+    await expect(save).toBeEnabled();
+    await expect(page.getByLabel('Калории')).toHaveAttribute('placeholder', String(Math.round(20 * 4 + 10.5 * 9)));
+    await page.getByLabel('Углеводы, г').fill('50');
     await page.getByLabel('Бренд').fill('Е2Е');
     await expect(page.getByText('В библиотеке: Е2Е · Батончик тестовый')).toBeVisible();
     await expect(page.getByLabel('Калории')).toHaveAttribute('placeholder', String(Math.round(20 * 4 + 10.5 * 9 + 50 * 4)));

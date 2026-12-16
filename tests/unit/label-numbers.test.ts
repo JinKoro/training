@@ -13,8 +13,17 @@ describe('fixLabelNumbers (label photo sanity checks)', () => {
   it('fills empty nutrients with 0 when kcal is already explained (oil: only fat printed)', () => {
     expect(fixLabelNumbers({ kcal: 899, protein: null, fat: 99.9, carbs: null })).toEqual({ kcal: 899, protein: 0, fat: 99.9, carbs: 0 });
   });
-  it('leaves empty nutrients empty when kcal is not explained', () => {
-    expect(fixLabelNumbers({ kcal: 330, protein: 8, fat: 8.5, carbs: null })).toEqual({ kcal: 330, protein: 8, fat: 8.5, carbs: null });
+  it('works out the one nutrient not printed from the energy left (jerky: protein 51.1, fat 8.8, 316 kcal)', () => {
+    expect(fixLabelNumbers({ kcal: 316, protein: 51.1, fat: 8.8, carbs: null })).toEqual({ kcal: 316, protein: 51.1, fat: 8.8, carbs: 8.1 });
+    expect(fixLabelNumbers({ kcal: 330, protein: 8, fat: null, carbs: 60 })).toEqual({ kcal: 330, protein: 8, fat: 6.4, carbs: 60 });
+  });
+  it('leaves empty nutrients empty when the energy left cannot be them', () => {
+    // two missing: which one is unknown
+    expect(fixLabelNumbers({ kcal: 330, protein: 8, fat: null, carbs: null })).toEqual({ kcal: 330, protein: 8, fat: null, carbs: null });
+    // macros already over the kcal
+    expect(fixLabelNumbers({ kcal: 200, protein: 30, fat: 20, carbs: null }).carbs).toBeNull();
+    // the rest would go past 100 g
+    expect(fixLabelNumbers({ kcal: 800, protein: 40, fat: 40, carbs: null }).carbs).toBeNull();
   });
   it('drops an impossible kcal that is not a kJ figure', () => {
     expect(fixLabelNumbers({ kcal: 2130, protein: null, fat: null, carbs: null }).kcal).toBeNull();

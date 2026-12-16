@@ -511,6 +511,12 @@ export function fixLabelNumbers({ kcal, protein, fat, carbs }) {
   if (kcal !== null && kcal > 900) kcal = null;
   if (kcal !== null && known.length >= 1 && known.length < 3 && Math.abs(kcal - calc) <= Math.max(10, kcal * 0.05)) {
     protein ??= 0; fat ??= 0; carbs ??= 0;
+  } else if (kcal !== null && known.length === 2 && kcal > calc) {
+    // One nutrient not printed (jerky: protein and fat only) → the rest of the energy is it.
+    const v = Math.round(((kcal - calc) / (fat === null ? 9 : 4)) * 10) / 10;
+    if ((protein ?? 0) + (fat ?? 0) + (carbs ?? 0) + v <= 100) {
+      if (protein === null) protein = v; else if (fat === null) fat = v; else carbs = v;
+    }
   }
   return { kcal, protein, fat, carbs };
 }
