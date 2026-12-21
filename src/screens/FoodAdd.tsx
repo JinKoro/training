@@ -115,8 +115,11 @@ function markAdded(panelKey: string, rowKey?: string) {
   if (rowKey) { checkedUntil.set(rowKey, Date.now() + TOAST_MS); window.setTimeout(notify, TOAST_MS + 20); }
   notify();
 }
-/** The food day calls this: a new visit to the add panel starts counting from zero. */
-export function resetAdded() { addedCount.clear(); checkedUntil.clear(); }
+/** The food day calls this: a new visit to the add panel starts counting from zero, with an empty search. */
+export function resetAdded() {
+  addedCount.clear(); checkedUntil.clear();
+  for (const [k, v] of panelState) panelState.set(k, { ...v, q: '' });
+}
 
 /** Set when the weight screen is opened from the add panel, so adding there goes back to the same list/search. */
 let cameFromAdd = false;

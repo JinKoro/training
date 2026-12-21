@@ -579,6 +579,19 @@ test.describe('Food diary', () => {
     await expect(page.getByLabel('Калории')).toHaveValue('316');
   });
 
+  // fixed (was a bug): the search text stayed after leaving the add list, so the next visit opened with an old search.
+  test('the add search stays while adding, and is empty on the next visit from the day', async ({ authed: page }) => {
+    await open(page, `food/${D}/add/lunch`);
+    await search(page).fill('Гречка вар');
+    await page.getByRole('link', { name: /Гречка варёная/ }).first().click();
+    await page.getByRole('button', { name: 'Добавить в обед' }).click();
+    await expect(search(page)).toHaveValue('Гречка вар');
+    await page.getByRole('button', { name: /Готово, добавлено/ }).click();
+    await expect(page).toHaveURL(new RegExp(`#/food/${D}$`));
+    await meal(page, 'Обед').getByRole('link', { name: 'Добавить' }).click();
+    await expect(search(page)).toHaveValue('');
+  });
+
   // fixed (was a bug): `cameFromAdd` (module flag in FoodAdd.tsx) is set when a food row is opened from the add panel and only
   // cleared by «Добавить». Open a food, go back without adding, then create a new product: its «Добавить» does
   // history.back() and lands on the empty «Новый продукт» form instead of the add list. src/screens/FoodAdd.tsx.
