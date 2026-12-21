@@ -443,44 +443,59 @@ const LOGIN_WINDOW = 15 * 60_000, LOGIN_MAX_EMAIL = 10, LOGIN_MAX_IP = 30;
 // Gemma 4 without its thinking pass: on 22 real Russian labels it read blurry photos better than llama-4-scout
 // (13 vs 10 of 22 fully right), answers in ~2.5 s instead of ~12 s and costs ~16 neurons a photo instead of ~86.
 const LABEL_MODEL = '@cf/google/gemma-4-26b-a4b-it';
-const LABEL_PROMPT = `This is a photo of a food package (front and/or the nutrition facts table). Read everything you can find and return only JSON:
+const LABEL_PROMPT = `This is a photo of a food package (front and/or the nutrition facts table), or a screenshot that shows a food with its nutrition: a food-tracking app (FatSecret, YAZIO, MyFitnessPal…), a shop or recipe site. Read everything you can find and return only JSON:
 {"name": string|null, "brand": string|null, "barcode": string|null, "category": string|null, "kcal": number|null, "protein": number|null, "fat": number|null, "carbs": number|null}.
 - name: a SHORT Russian name, at most 5 words: what the product is (творог, йогурт, сырок, паста творожная, молоко…) plus what tells it apart (flavour, fat %, variety). Not the brand, not the weight, no quotes, no marketing words. Rephrase a long label name, keeping its meaning. Examples: «Паста творожная "Творожок" с вкусовым наполнителем "Груша-Банан"» → "Творожок груша-банан"; «Йогурт питьевой с наполнителем клубника-земляника 1,5%» → "Йогурт питьевой клубника 1,5%"; «Творог 5%» → "Творог 5%". null if not visible.
 - brand: the brand / trademark (e.g. "Простоквашино"); null if not visible.
 - barcode: the EAN/UPC digits printed under the barcode (8, 12 or 13 digits, digits only); null if not readable.
 - category: the id of the best matching category from this list, or null: ${Object.entries(SUB_NAMES).map(([id, n]) => `${id}=${n}`).join('; ')}.
-- kcal, protein, fat, carbs: values PER 100 g (or per 100 ml). If the table has several columns (per 100 g and per portion), use the per-100 g column. If only per-portion values and the portion weight are given, convert to per 100 g. kcal is energy in kilocalories (not kJ). Decimal commas are decimal points.
+- kcal, protein, fat, carbs: values PER 100 g (or per 100 ml). If the table has several columns (per 100 g and per portion), use the per-100 g column. If only per-portion values and the portion weight are given, convert to per 100 g (an app showing "1 упаковка (50 г)" or a diary entry of 150 г with its values: scale them to 100 g). kcal is energy in kilocalories (not kJ). Decimal commas are decimal points. Apps shorten the words: "Ккал"/"Калории"/"Энергия" = kcal, "Белк"/"Б" = protein, "Жир"/"Ж" = fat, "Углев"/"У" = carbs.
+- If several foods are shown (a diary or a list), describe the first one, or the one opened or highlighted.
 Use null for anything you cannot read. Never guess.`;
 
 /** Vision model reads the label; any failure (quota, bad answer) returns nulls so the app falls back to on-phone OCR. */
 async function readLabelAI(env, image) {
+  const schema = {
+    type: 'json_schema',
+    json_schema: { type: 'object', properties: { ...Object.fromEntries(['name', 'brand', 'barcode', 'category'].map((k) => [k, { type: ['string', 'null'] }])), ...Object.fromEntries(['kcal', 'protein', 'fat', 'carbs'].map((k) => [k, { type: ['number', 'null'] }])) }, required: ['name', 'brand', 'barcode', 'category', 'kcal', 'protein', 'fat', 'carbs'] },
+  };
+  // First with the JSON schema; if that fails or reads nothing, once more in free text (forced into the schema, the model
+  // sometimes gives all nulls where it would rather explain itself, e.g. a screenshot with several foods), the JSON taken
+  // out of the reply.
+  let out = null;
+  for (const strict of [true, false]) {
+    let r;
+    try {
+      r = await env.AI.run(LABEL_MODEL, {
+        messages: [{ role: 'user', content: [{ type: 'text', text: LABEL_PROMPT }, { type: 'image_url', image_url: { url: image } }] }],
+        max_tokens: strict ? 400 : 700, temperature: 0, chat_template_kwargs: { enable_thinking: false },
+        ...(strict ? { response_format: schema } : {}),
+      });
+    } catch (e) {
+      console.warn('label AI failed', String(e));
+      // The free daily allocation is used up: say so, so the app doesn't pass off on-phone OCR guesses as a reading.
+      if (/4006|daily free allocation/i.test(String(e))) return { quota: true };
+      continue;
+    }
+    // Newer models answer in the OpenAI shape (choices[0].message.content), older ones in `response`.
+    const reply = r?.choices?.[0]?.message?.content ?? r?.response ?? '';
+    const raw = typeof reply === 'string' ? reply : JSON.stringify(reply);
+    const m = raw.match(/\{[\s\S]*\}/);
+    let j = null;
+    try { j = m ? JSON.parse(m[0]) : null; } catch { /* not JSON */ }
+    out = (j && typeof j === 'object' ? labelOf(j) : null) ?? out; // a front photo: the name from the first try stays
+    if (out && [out.kcal, out.protein, out.fat, out.carbs].some((v) => v !== null)) return out;
+    console.warn('label AI read nothing', strict ? 'strict' : 'free', raw.slice(0, 300));
+  }
+  return out;
+}
+
+/** The model's JSON → our label: numbers in range, a short name, a valid barcode and category; null if nothing in it. */
+function labelOf(j) {
   const num = (v, max) => {
     const n = typeof v === 'string' ? Number(v.replace(',', '.')) : v;
     return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n * 10) / 10 : null;
   };
-  let r;
-  try {
-    r = await env.AI.run(LABEL_MODEL, {
-      messages: [{ role: 'user', content: [{ type: 'text', text: LABEL_PROMPT }, { type: 'image_url', image_url: { url: image } }] }],
-      max_tokens: 400, temperature: 0, chat_template_kwargs: { enable_thinking: false },
-      response_format: {
-        type: 'json_schema',
-        json_schema: { type: 'object', properties: { ...Object.fromEntries(['name', 'brand', 'barcode', 'category'].map((k) => [k, { type: ['string', 'null'] }])), ...Object.fromEntries(['kcal', 'protein', 'fat', 'carbs'].map((k) => [k, { type: ['number', 'null'] }])) }, required: ['name', 'brand', 'barcode', 'category', 'kcal', 'protein', 'fat', 'carbs'] },
-      },
-    });
-  } catch (e) {
-    console.warn('label AI failed', String(e));
-    // The free daily allocation is used up: say so, so the app doesn't pass off on-phone OCR guesses as a reading.
-    if (/4006|daily free allocation/i.test(String(e))) return { quota: true };
-    return null;
-  }
-  // Newer models answer in the OpenAI shape (choices[0].message.content), older ones in `response`.
-  const reply = r?.choices?.[0]?.message?.content ?? r?.response ?? '';
-  const raw = typeof reply === 'string' ? reply : JSON.stringify(reply);
-  const m = raw.match(/\{[\s\S]*\}/);
-  if (!m) return null;
-  let j;
-  try { j = JSON.parse(m[0]); } catch { return null; }
   // The model is asked for ≤5 words; enforce it anyway (no quotes, at most 5 words).
   const shortName = (v) => (v ? v.replace(/[«»"“”„]/g, '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 5).join(' ').replace(/(\s+(с|со|в|во|и|на|без|для|из|по|вкусовым|наполнителем))+$/i, '') || null : null);
   const text = (v, max) => (typeof v === 'string' && v.trim() && v.trim().length <= max ? v.trim() : null);

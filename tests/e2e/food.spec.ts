@@ -278,12 +278,15 @@ test.describe('Food diary', () => {
     expect(dishes[0]).toMatchObject({ name: 'Гречка с курицей', cookedWeight: 310 });
     const batch = page.getByLabel('Сколько получилось готового, г');
     await expect(batch).toHaveValue('310');
-    await expect(page.locator('#dish-batch-hint')).toContainText('Сварили заново?');
+    await expect(page.getByRole('region', { name: 'Блюдо целиком' })).toContainText('Сырые продукты310 г');
+    await expect(page.locator('#dish-batch-hint')).toContainText('Не взвешивали — считаем по сырому весу');
+    await expect(page.getByText('Приёмы пищи')).toHaveCount(0);
     // cooked: 310 g raw came out as 248 g
     await batch.fill('248');
-    await expect(page.locator('#dish-batch-hint')).toContainText('Новая варка: 248 г вместо 310 г');
+    await expect(page.locator('#dish-batch-hint')).toContainText('Было 310 г — запомним 248 г');
     await page.getByRole('button', { name: 'всё блюдо' }).click();
     await expect(page.getByLabel('Граммы')).toHaveValue('248');
+    await expect(page.locator('#dish-share')).toHaveText('248 г из 248 г — 100% блюда');
     await page.getByRole('button', { name: '100 г' }).click();
     const k100b = kOf(190, 120) / 248 * 100;
     await expect(page.getByText(String(Math.round(k100b * 10) / 10).replace('.', ','), { exact: true })).toBeVisible();
@@ -550,6 +553,30 @@ test.describe('Food diary', () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     await page.getByTestId('scan-gallery').setInputFiles({ name: 'empty.png', mimeType: 'image/png', buffer: png });
     await expect(toast(page)).toHaveText('Штрихкод на фото не нашёлся');
+  });
+
+  // fixed (was a bug): «Сканировать» in the new-product form went to the scanner page and back to an empty form.
+  test('new product: the scanner opens over the form and keeps what was typed; a photo fills only empty fields', async ({ authed: page }) => {
+    await open(page, `food/${D}/new-product/snack/-`);
+    await page.getByLabel('Название').fill('Вяленая говядина');
+    await page.getByLabel('Белки, г').fill('50');
+    await page.getByRole('button', { name: 'Сканировать' }).click();
+    await expect(page.getByText(/Наведите на штрихкод|Нет доступа к камере/)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`#/food/${D}/new-product/snack/-$`));
+    await page.getByRole('button', { name: 'Закрыть' }).click();
+    await expect(page.getByLabel('Название')).toHaveValue('Вяленая говядина');
+    await expect(page.getByLabel('Белки, г')).toHaveValue('50');
+    // the label read gives other numbers: what the user typed stays, the empty fields are filled
+    await page.route('**/api/products/label', (r) => r.fulfill({ json: { label: { name: 'Говядина вяленая', brand: 'Ферма', barcode: null, category: 'beef', kcal: 316, protein: 51.1, fat: 8.8, carbs: 8.1 } } }));
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    await page.getByTestId('label-gallery').setInputFiles({ name: 'label.png', mimeType: 'image/png', buffer: png });
+    await expect(page.getByText('Заполнено по фото — проверьте')).toBeVisible();
+    await expect(page.getByLabel('Название')).toHaveValue('Вяленая говядина');
+    await expect(page.getByLabel('Белки, г')).toHaveValue('50');
+    await expect(page.getByLabel('Бренд')).toHaveValue('Ферма');
+    await expect(page.getByLabel('Жиры, г')).toHaveValue('8,8');
+    await expect(page.getByLabel('Углеводы, г')).toHaveValue('8,1');
+    await expect(page.getByLabel('Калории')).toHaveValue('316');
   });
 
   // fixed (was a bug): `cameFromAdd` (module flag in FoodAdd.tsx) is set when a food row is opened from the add panel and only

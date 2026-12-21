@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '../app-context';
 import { api, ApiError } from '../lib/api';
 import { MEALS, MEAL_IN, MEAL_RU, fmt, fmt1, fmtG, gramsIn, fmtKcal, kcal, kcal100, kcalAt, kcalTenths, macroLine, sumKcal } from '../lib/calc';
@@ -401,7 +402,6 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
   const m = asMeal(meal);
   const [grams, setGrams] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [tags, setTags] = useState<Meal[] | null>(null);
   const [menu, setMenu] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [ov, setOv] = useState<OwnVals | null>(null);
@@ -409,21 +409,18 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
   const [batch, setBatch] = useState<string | null>(null);
   const { me } = useApp();
   const it = q.data?.product ?? q.data?.dish;
+  const parts = useQuery<{ ingredients: { grams: number }[] }>(type === 'dish' && !ing ? `/dishes/${id}/ingredients` : null);
+  const rawW = parts.data ? parts.data.ingredients.reduce((a, x) => a + x.grams, 0) : null;
   const removeProduct = async () => {
     if (busy) return;
     setBusy(true);
     if (type === 'dish') {
-      try { await api('DELETE', `/dishes/${id}`); forget(`/dishes/${id}`, `/food/last-grams?type=dish&id=${id}`); invalidate('/dishes', '/food/recent', '/diary'); toast('Блюдо удалено'); history.back(); }
+      try { await api('DELETE', `/dishes/${id}`); forget(`/dishes/${id}`, `/dishes/${id}/ingredients`, `/food/last-grams?type=dish&id=${id}`); invalidate('/dishes', '/food/recent', '/diary'); toast('Блюдо удалено'); history.back(); }
       catch (e) { toast(errText(e)); setBusy(false); setMenu(false); }
       return;
     }
     try { await api('DELETE', `/products/${id}`); forget(`/products/${id}`, `/food/last-grams?type=product&id=${id}`); invalidate('/products', '/food/recent', '/diary'); toast('Продукт удалён'); history.back(); }
     catch (e) { toast(e instanceof ApiError && e.code === 'product_in_dish' ? 'Продукт есть в блюде, сначала уберите его оттуда' : errText(e)); setBusy(false); setMenu(false); }
-  };
-  const saveTags = async (v: Meal[]) => {
-    setTags(v);
-    try { await api('PUT', `/${type === 'dish' ? 'dishes' : 'products'}/${id}/meals`, { meals: v }); invalidate('/products', '/dishes', '/food/recent'); }
-    catch (e) { toast(errText(e)); setTags(null); }
   };
   useEffect(() => {
     if (it && last.data && grams === null) setGrams(fmtG(last.data.grams ?? it.portionG ?? 100));
@@ -504,19 +501,22 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
         <span className="muted" style={{ fontSize: 14 }}>{it.type === 'dish' ? 'своё блюдо' : 'Общая библиотека'}</span>
       </div>
       {batchOn ? (
-        <section className="card col" style={{ gap: 8, padding: '12px 14px 14px' }}>
+        <section className="card col" aria-label="Блюдо целиком" style={{ gap: 10, padding: '12px 14px 14px' }}>
+          <div className="between"><span className="muted" style={{ fontWeight: 700 }}>Сырые продукты</span><b className="num">{rawW !== null ? `${fmt(rawW)} г` : '…'}</b></div>
           <label htmlFor="dish-batch" className="label">Сколько получилось готового, г</label>
           <input id="dish-batch" className="input" inputMode="decimal" value={batch!} onChange={(e) => setBatch(e.target.value)} aria-invalid={batchBad} aria-describedby="dish-batch-hint"
             style={{ height: 48, borderRadius: 12, fontWeight: 800, background: 'var(--bg)', borderColor: batchBad ? 'var(--warn)' : 'transparent' }} />
           <span id="dish-batch-hint" className="sub" style={{ lineHeight: 1.4 }}>
             {batchBad ? 'От 1 до 20 000 г'
-              : batchNew ? `Новая варка: ${fmt(batchG)} г вместо ${fmt(it.cookedWeight!)} г. Запомним до следующей, уже записанное не изменится.`
-                : 'Сварили заново? Взвесьте всё блюдо и впишите — ккал и БЖУ пересчитаются в пропорции.'}
+              : batchNew ? `Было ${fmt(it.cookedWeight!)} г — запомним ${fmt(batchG)} г до следующей варки. Уже записанное не изменится.`
+                : rawW !== null && Math.abs(batchG - rawW) < 0.5 ? 'Не взвешивали — считаем по сырому весу. Взвесьте всё готовое блюдо и впишите, остальное посчитаем сами.'
+                  : 'Вес прошлой варки. Сварили заново — впишите новый.'}
           </span>
+          {!batchBad ? <div className="between"><span className="muted" style={{ fontWeight: 700 }}>Всё блюдо</span><b className="num">{fmt(kcalAt(base, batchG))} ккал</b></div> : null}
         </section>
       ) : null}
       <div className="col" style={{ alignItems: 'center', gap: 8 }}>
-        <span className="muted" style={{ fontWeight: 700 }}>{batchOn ? 'Сколько граммов готового съели' : 'Сколько граммов'}</span>
+        <span className="muted" style={{ fontWeight: 700 }}>{batchOn ? 'Ваша порция, г готового' : 'Сколько граммов'}</span>
         <div className="row" style={{ gap: 16 }}>
           <button aria-label="Меньше" onClick={() => setGrams(fmtG(Math.max(0, g - step)))} style={{ width: 52, height: 52, borderRadius: 26, background: 'var(--card)', fontSize: 22, fontWeight: 800 }}>−</button>
           <div style={{ minWidth: 140, display: 'flex', justifyContent: 'center' }}>
@@ -529,16 +529,11 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
           {chips.map(([l, v]) => <button key={l} className="chip" aria-pressed={g === v} onClick={() => setGrams(String(v))}>{l}</button>)}
         </div>
+        {batchOn && !batchBad && g > 0 ? <span id="dish-share" className="sub">{fmt(g)} г из {fmt(batchG)} г — {Math.round((g / batchG) * 100)}% блюда</span> : null}
       </div>
       <Tiles m={m100} k={kcalAt(eff, g)} big tenths={kcalTenths(eff)} />
       {/* own values belong to a diary entry; an ingredient always takes the product's */}
       {it.type === 'product' && !ing ? <OwnMacros value={ov} onChange={setOv} base={it} /> : null}
-      {it.type === 'dish' && !ing ? (
-        <div className="col" style={{ gap: 6 }}>
-          <span className="label">Приёмы пищи</span>
-          <MealChips value={tags ?? it.meals ?? MEALS} onChange={(v) => void saveTags(v)} />
-        </div>
-      ) : null}
       <div className="fixed-bottom"><button className="btn big" disabled={busy || g < 1 || g > 5000 || !ovOk || batchBad} onClick={add}>{ing ? 'Добавить в блюдо' : `Добавить ${MEAL_IN[m]}`}</button></div>
     </Screen>
   );
@@ -581,12 +576,21 @@ function CategoryPicker({ open, value, onClose, onPick }: { open: boolean; value
 
 const numStr = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',');
 
-function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, compact, onScan, edit }: {
-  barcode?: string; name?: string; onSaved: (p: FoodItem) => void; compact?: boolean; onScan?: () => void; edit?: FoodItem;
+type ProductDraft = { barcode: string; brand: string; name: string; p: string; fat: string; c: string; k: string; pn: string; pg: string };
+const EMPTY_DRAFT: ProductDraft = { barcode: '', brand: '', name: '', p: '', fat: '', c: '', k: '', pn: '', pg: '' };
+/** The desktop form beside the add list: what the user typed survives leaving the page (e.g. to the barcode scanner). */
+let deskDraft: ProductDraft | null = null;
+
+function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, compact, scan, edit }: {
+  barcode?: string; name?: string; onSaved: (p: FoodItem) => void; compact?: boolean; scan?: boolean; edit?: FoodItem;
 }) {
-  const [f, setF] = useState(edit
+  const [f, setF] = useState<ProductDraft>(edit
     ? { barcode: edit.barcode ?? '', brand: edit.brand ?? '', name: edit.title ?? edit.name, p: numStr(edit.protein), fat: numStr(edit.fat), c: numStr(edit.carbs), k: edit.kcal != null ? numStr(edit.kcal) : '', pn: '', pg: '' }
-    : { barcode: initialBarcode ?? '', brand: '', name: initialName ?? '', p: '', fat: '', c: '', k: '', pn: '', pg: '' });
+    : compact && deskDraft ? deskDraft
+      : { ...EMPTY_DRAFT, barcode: initialBarcode ?? '', name: initialName ?? '' });
+  useEffect(() => { if (compact && !edit) deskDraft = f; }, [compact, edit, f]);
+  // The scanner opens over the form, so what is typed stays; the scanned code only goes into «Штрихкод».
+  const [scanning, setScanning] = useState(false);
   const [dup, setDup] = useState<FoodItem | null>(null);
   const [dupSame, setDupSame] = useState(false); // found by the photo (same product), not a typed duplicate barcode
   const [busy, setBusy] = useState(false);
@@ -607,11 +611,23 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
     barcode: v.barcode && !x.barcode.trim() ? v.barcode : x.barcode,
     name: v.name && !x.name.trim() ? v.name : x.name,
     brand: v.brand && !x.brand.trim() ? v.brand : x.brand,
-    p: v.protein !== null ? String(v.protein).replace('.', ',') : x.p,
-    fat: v.fat !== null ? String(v.fat).replace('.', ',') : x.fat,
-    c: v.carbs !== null ? String(v.carbs).replace('.', ',') : x.c,
-    k: v.kcal != null ? numStr(v.kcal) : x.k,
+    p: v.protein !== null && !x.p.trim() ? String(v.protein).replace('.', ',') : x.p,
+    fat: v.fat !== null && !x.fat.trim() ? String(v.fat).replace('.', ',') : x.fat,
+    c: v.carbs !== null && !x.c.trim() ? String(v.carbs).replace('.', ',') : x.c,
+    k: v.kcal != null && !x.k.trim() ? numStr(v.kcal) : x.k,
   }));
+  const onCode = async (code: string) => {
+    setScanning(false);
+    setF((x) => ({ ...x, barcode: code }));
+    setDup(null); setDupSame(false);
+    try {
+      const found = (await api<{ product: FoodItem | null }>('GET', `/products?barcode=${encodeURIComponent(code)}`))?.product;
+      if (!found || found.id === edit?.id) return;
+      // Nothing typed yet → straight to the product, as from the add list; otherwise offer it and keep the form.
+      if (!edit && [f.name, f.brand, f.p, f.fat, f.c, f.k].every((v) => !v.trim())) onSaved(found);
+      else setDup(found);
+    } catch { /* the check is a convenience; the code stays in the form */ }
+  };
   const onPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -663,7 +679,7 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
         : await api<{ product: FoodItem }>('POST', '/products', body);
       invalidate('/products', '/food/recent', '/diary');
       onSaved(product);
-      if (compact) { setF({ barcode: '', brand: '', name: '', p: '', fat: '', c: '', k: '', pn: '', pg: '' }); setPicked(null); }
+      if (compact) { setF(EMPTY_DRAFT); setPicked(null); }
     } catch (e) {
       if (e instanceof ApiError && e.code === 'barcode_taken') {
         const r = await api<{ product: FoodItem | null }>('GET', `/products?barcode=${f.barcode.trim()}`).catch(() => null);
@@ -711,7 +727,7 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
         <label htmlFor="pn-code">Штрихкод</label>
         <div className="row" style={{ gap: 8 }}>
           <input id="pn-code" className="input" inputMode="numeric" value={f.barcode} onChange={set('barcode')} aria-invalid={errs.barcode} style={{ height: compact ? 44 : 50, borderRadius: 12 }} />
-          {onScan ? <button aria-label="Сканировать" onClick={onScan} style={{ width: 50, height: 50, borderRadius: 12, background: 'var(--hero)', color: '#fff', flex: 'none' }}>▥</button> : null}
+          {scan ? <button aria-label="Сканировать" onClick={() => setScanning(true)} style={{ width: 50, height: 50, borderRadius: 12, background: 'var(--hero)', color: '#fff', flex: 'none' }}>▥</button> : null}
         </div>
         {dup ? (
           <>
@@ -720,6 +736,7 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
           </>
         ) : null}
       </div>
+      {scanning ? createPortal(<ScanScreen onCode={(c) => void onCode(c)} onClose={() => setScanning(false)} />, document.body) : null}
       <div className="field">
         <label htmlFor="pn-name">Название</label>
         <input id="pn-name" className="input" value={f.name} onChange={set('name')} maxLength={80} style={{ height: compact ? 44 : 50, borderRadius: 12 }} />
@@ -799,7 +816,7 @@ export function ProductNewScreen({ date, meal, barcode }: { date?: string; meal?
   return (
     <Screen className="modal">
       <div className="navbar"><a className="link" href={`#/food/${d}/add/${m}`} onClick={onBackClick}>Отмена</a><b>Новый продукт</b><span style={{ width: 60 }} /></div>
-      <ProductForm barcode={barcode && /^\d+$/.test(barcode) ? barcode : undefined} name={barcode?.startsWith('name:') ? barcode.slice(5) : undefined} onScan={() => go('food', d, 'scan', m)}
+      <ProductForm barcode={barcode && /^\d+$/.test(barcode) ? barcode : undefined} name={barcode?.startsWith('name:') ? barcode.slice(5) : undefined} scan
         onSaved={(p) => go('food', d, 'item', 'product', p.id, m)} />
     </Screen>
   );
@@ -1000,8 +1017,11 @@ const validEan = (c: string) => {
   return (10 - (sum % 10)) % 10 === last;
 };
 
-export function ScanScreen({ date, meal }: { date?: string; meal?: string }) {
+/** With onCode it is the new-product form's scanner: it only hands back the code (the form looks it up), onClose closes it. */
+export function ScanScreen({ date, meal, onCode: handOver, onClose }: { date?: string; meal?: string; onCode?: (code: string) => void; onClose?: () => void }) {
   const d = asDate(date), m = asMeal(meal);
+  const handRef = useRef(handOver);
+  handRef.current = handOver;
   const video = useRef<HTMLVideoElement>(null);
   const [denied, setDenied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1034,6 +1054,7 @@ export function ScanScreen({ date, meal }: { date?: string; meal?: string }) {
       if (busyRef.current || !validEan(code)) return;
       busyRef.current = true; setBusy(true);
       navigator.vibrate?.(50);
+      if (handRef.current) { handRef.current(code); return; }
       try {
         // In our library → straight to choosing grams; otherwise the new-product form with this barcode.
         const r = await api<{ product: FoodItem | null }>('GET', `/products?barcode=${encodeURIComponent(code)}`);
@@ -1096,14 +1117,16 @@ export function ScanScreen({ date, meal }: { date?: string; meal?: string }) {
     <div style={{ position: 'fixed', inset: 0, background: '#07090C', color: '#fff', zIndex: 30 }}>
       <video ref={video} playsInline muted style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
       <div className="between" style={{ position: 'absolute', left: 16, right: 16, top: 'calc(18px + var(--safe-top))' }}>
-        <a aria-label="Закрыть" href={`#/food/${d}/add/${m}`} style={{ width: 44, height: 44, borderRadius: 22, background: 'rgba(0,0,0,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✕</a>
+        {onClose ? <button aria-label="Закрыть" onClick={onClose} style={{ width: 44, height: 44, borderRadius: 22, background: 'rgba(0,0,0,.5)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
+          : <a aria-label="Закрыть" href={`#/food/${d}/add/${m}`} style={{ width: 44, height: 44, borderRadius: 22, background: 'rgba(0,0,0,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✕</a>}
         <span style={{ background: 'rgba(0,0,0,.5)', borderRadius: 18, padding: '8px 12px', fontWeight: 800 }}>{busy ? 'Ищу товар…' : 'Наведите на штрихкод'}</span>
         <span style={{ width: 44 }} />
       </div>
       {denied ? (
         <div className="col" style={{ position: 'absolute', left: 16, right: 16, top: 160, alignItems: 'center', gap: 14, textAlign: 'center' }}>
           <span style={{ color: '#ABACB2', fontWeight: 700 }}>Нет доступа к камере</span>
-          <a className="btn" style={{ background: 'var(--hero)', color: '#fff' }} href={`#/food/${d}/new-product/${m}`}>Ввести вручную</a>
+          {onClose ? <button className="btn" style={{ background: 'var(--hero)', color: '#fff' }} onClick={onClose}>Ввести вручную</button>
+            : <a className="btn" style={{ background: 'var(--hero)', color: '#fff' }} href={`#/food/${d}/new-product/${m}`}>Ввести вручную</a>}
         </div>
       ) : (
         <div style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', width: '90vw', maxWidth: 420, height: 'min(45vw, 200px)', borderRadius: 26, border: '3px solid #FF5A1F' }}>
