@@ -320,8 +320,24 @@ export const macroLine = (m: Macros) =>
   ['Б', 'Ж', 'У'].map((l, i) => (Math.round(m[i] * 10) ? `${l} ${fmt1(m[i])}` : '')).filter(Boolean).join(' ');
 /** Grams (or pieces) to hundredths, as typed: 62,5 / 150 / 0,33. */
 export const fmtG = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
+/** Typed text of a value per 100 g: up to 3 digits and hundredths («12», «3,25», «3.25»). */
+export const isPer100 = (s: string, max: number) => /^\d{1,3}([.,]\d{1,2})?$/.test(s.trim()) && gramsIn(s) <= max;
+/** Protein + fat + carbs fit in 100 g (33,33 + 33,33 + 33,34 is a hair over 100 in binary; the server allows the same). */
+export const macrosFit = (p: number, f: number, c: number) => p + f + c <= 100.0001;
 /** Typed grams («62,5», «62.5», «62,») → a number; blank or junk → 0. */
 export const gramsIn = (s: string) => Number(String(s).trim().replace(',', '.').replace(/\.$/, '')) || 0;
+
+// ---------- raw ⇄ cooked ----------
+/** A portion weighed raw → its weight cooked, or back, given the weight of the whole batch raw and cooked; null until all are typed. */
+export const cookedOf = (raw: number, cooked: number, portion: number, from: 'raw' | 'cooked') =>
+  (raw > 0 && cooked > 0 && portion > 0 ? (from === 'raw' ? (portion * cooked) / raw : (portion * raw) / cooked) : null);
+/** What cooking did to the weight: «Ужарилось на 29%», «Стало тяжелее в 2,5 раза» (rice); null while a weight is missing. */
+export const cookedNote = (raw: number, cooked: number) => {
+  if (!(raw > 0 && cooked > 0)) return null;
+  const k = cooked / raw;
+  if (Math.abs(k - 1) < 0.005) return 'Вес не изменился';
+  return k < 1 ? `Ужарилось на ${fmt1((1 - k) * 100)}%` : k < 1.5 ? `Стало тяжелее на ${fmt1((k - 1) * 100)}%` : `Стало тяжелее в ${fmtG(k)} раза`;
+};
 
 // ---------- week ----------
 export interface DayInfo {

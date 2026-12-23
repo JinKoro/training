@@ -25,6 +25,7 @@ import { LogScreen } from './screens/Log';
 import { ExerciseProgressScreen } from './screens/Progress';
 import { LiveBar } from './screens/LiveBar';
 import { FoodScreen } from './screens/Food';
+import { FoodRatioScreen } from './screens/FoodRatio';
 import { AddFoodScreen, DishNewScreen, ItemScreen, ProductEditScreen, ProductNewScreen, ScanScreen } from './screens/FoodAdd';
 import { MeasureScreen, MetricChartScreen } from './screens/Measures';
 import { NormsScreen, PasswordScreen, ProfileEditScreen, ProfileScreen, RecalcScreen, BodyScreen, DeleteAccountScreen } from './screens/Profile';
@@ -106,6 +107,7 @@ function navFor(r: string[]): { tab: string | null; side: string; bar: boolean }
   if (s === 'week' || s === '') return { tab: 'week', side: 'week', bar: true };
   if (s === 'calendar') return { tab: 'week', side: 'calendar', bar: true };
   if (s === 'food-calendar') return { tab: 'food', side: 'food', bar: true };
+  if (s === 'food-ratio') return { tab: 'food', side: 'food', bar: false };
   if (s === 'week-macros') return { tab: 'week', side: 'week', bar: false };
   if (s === 'sport' || s === 'programs') return { tab: 'plan', side: 'plan', bar: true };
   if (s === 'program') return { tab: 'plan', side: 'plan', bar: r[1] !== 'new' && r[2] !== 'edit' };
@@ -155,6 +157,7 @@ function Routes({ r }: { r: string[] }) {
     case 'week-macros': return <WeekMacrosScreen offset={Number(b) || 0} />;
     case 'calendar': return <CalendarScreen date={b} />;
     case 'food-calendar': return <CalendarScreen date={b} food />;
+    case 'food-ratio': return <FoodRatioScreen />;
     case 'day': return <DayScreen date={b} />;
     case 'workout': return <WorkoutFlow id={Number(b)} />;
     case 'summary': return <SummaryScreen id={Number(b)} back={c} />;

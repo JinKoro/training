@@ -494,7 +494,7 @@ async function readLabelAI(env, image) {
 function labelOf(j) {
   const num = (v, max) => {
     const n = typeof v === 'string' ? Number(v.replace(',', '.')) : v;
-    return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n * 10) / 10 : null;
+    return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n * 100) / 100 : null;
   };
   // The model is asked for ≤5 words; enforce it anyway (no quotes, at most 5 words).
   const shortName = (v) => (v ? v.replace(/[«»"“”„]/g, '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 5).join(' ').replace(/(\s+(с|со|в|во|и|на|без|для|из|по|вкусовым|наполнителем))+$/i, '') || null : null);

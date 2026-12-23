@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../app-context';
 import { api, ApiError } from '../lib/api';
-import { MEALS, MEAL_IN, MEAL_RU, fmt, fmt1, fmtG, gramsIn, fmtKcal, kcal, kcal100, kcalAt, kcalTenths, macroLine, sumKcal } from '../lib/calc';
+import { MEALS, MEAL_IN, MEAL_RU, fmt, fmtG, gramsIn, fmtKcal, isPer100, kcal, kcal100, kcalAt, kcalTenths, macroLine, macrosFit, sumKcal } from '../lib/calc';
 import { addDays, dayMonth, diffDays, isDayStr, today } from '../lib/dates';
 import { getCamera, parkCamera } from '../lib/camera';
 import { invalidate, useQuery, forget } from '../lib/query';
@@ -355,14 +355,13 @@ function DesktopAdd({ date, meal, ing, onBack }: { date: string; meal: Meal; ing
 /** «Свои ккал и БЖУ»: four fields per 100 g, typed as text (comma or dot). */
 export type OwnVals = { k: string; p: string; fat: string; c: string };
 type Per100 = { protein: number; fat: number; carbs: number; kcal?: number | null };
-export const ownOf = (x: Per100): OwnVals => ({ k: fmt1(kcal100(x)), p: fmt1(x.protein), fat: fmt1(x.fat), c: fmt1(x.carbs) });
+export const ownOf = (x: Per100): OwnVals => ({ k: fmtG(kcal100(x)), p: fmtG(x.protein), fat: fmtG(x.fat), c: fmtG(x.carbs) });
 /** Which own fields are wrong, and the numbers once all four are fine (macros 0–100 and ≤ 100 together, kcal 0–900). */
 export function ownCheck(ov: OwnVals | null) {
   if (!ov) return { bad: null, ok: true, vals: null };
-  const okM = (s: string) => /^\d{1,3}([.,]\d)?$/.test(s.trim()) && n(s) <= 100;
   const bad = {
-    k: !(/^\d{1,3}([.,]\d)?$/.test(ov.k.trim()) && n(ov.k) <= 900), p: !okM(ov.p), fat: !okM(ov.fat),
-    c: !okM(ov.c) || n(ov.p) + n(ov.fat) + n(ov.c) > 100,
+    k: !isPer100(ov.k, 900), p: !isPer100(ov.p, 100), fat: !isPer100(ov.fat, 100),
+    c: !isPer100(ov.c, 100) || !macrosFit(n(ov.p), n(ov.fat), n(ov.c)),
   };
   const ok = !Object.values(bad).some(Boolean);
   return { bad, ok, vals: ok ? { protein: n(ov.p), fat: n(ov.fat), carbs: n(ov.c), kcal: n(ov.k) } : null };
@@ -577,7 +576,6 @@ function CategoryPicker({ open, value, onClose, onPick }: { open: boolean; value
   );
 }
 
-const numStr = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',');
 
 type ProductDraft = { barcode: string; brand: string; name: string; p: string; fat: string; c: string; k: string; pn: string; pg: string };
 const EMPTY_DRAFT: ProductDraft = { barcode: '', brand: '', name: '', p: '', fat: '', c: '', k: '', pn: '', pg: '' };
@@ -588,7 +586,7 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
   barcode?: string; name?: string; onSaved: (p: FoodItem) => void; compact?: boolean; scan?: boolean; edit?: FoodItem;
 }) {
   const [f, setF] = useState<ProductDraft>(edit
-    ? { barcode: edit.barcode ?? '', brand: edit.brand ?? '', name: edit.title ?? edit.name, p: numStr(edit.protein), fat: numStr(edit.fat), c: numStr(edit.carbs), k: edit.kcal != null ? numStr(edit.kcal) : '', pn: '', pg: '' }
+    ? { barcode: edit.barcode ?? '', brand: edit.brand ?? '', name: edit.title ?? edit.name, p: fmtG(edit.protein), fat: fmtG(edit.fat), c: fmtG(edit.carbs), k: edit.kcal != null ? fmtG(edit.kcal) : '', pn: '', pg: '' }
     : compact && deskDraft ? deskDraft
       : { ...EMPTY_DRAFT, barcode: initialBarcode ?? '', name: initialName ?? '' });
   useEffect(() => { if (compact && !edit) deskDraft = f; }, [compact, edit, f]);
@@ -617,7 +615,7 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
     p: v.protein !== null && !x.p.trim() ? String(v.protein).replace('.', ',') : x.p,
     fat: v.fat !== null && !x.fat.trim() ? String(v.fat).replace('.', ',') : x.fat,
     c: v.carbs !== null && !x.c.trim() ? String(v.carbs).replace('.', ',') : x.c,
-    k: v.kcal != null && !x.k.trim() ? numStr(v.kcal) : x.k,
+    k: v.kcal != null && !x.k.trim() ? fmtG(v.kcal) : x.k,
   }));
   const onCode = async (code: string) => {
     setScanning(false);
@@ -662,13 +660,13 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
   };
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => { setF((x) => ({ ...x, [k]: e.target.value })); if (k === 'barcode') { setDup(null); setDupSame(false); } };
   // An empty nutrient is 0 (a label that prints only protein and fat).
-  const okMacro = (s: string) => s.trim() === '' || (/^\d{1,3}([.,]\d)?$/.test(s.trim()) && n(s) <= 100);
+  const okMacro = (s: string) => s.trim() === '' || isPer100(s, 100);
   const touched = (s: string) => s.trim() !== '';
   const errs = {
     name: f.name.trim().length < 2 || f.name.trim().length > 80,
-    p: !okMacro(f.p), fat: !okMacro(f.fat), c: !okMacro(f.c) || n(f.p) + n(f.fat) + n(f.c) > 100,
+    p: !okMacro(f.p), fat: !okMacro(f.fat), c: !okMacro(f.c) || !macrosFit(n(f.p), n(f.fat), n(f.c)),
     barcode: f.barcode.trim() !== '' && !/^(\d{8}|\d{12,14})$/.test(f.barcode.trim()),
-    k: touched(f.k) && !(/^\d{1,3}([.,]\d)?$/.test(f.k.trim()) && n(f.k) <= 900),
+    k: touched(f.k) && !isPer100(f.k, 900),
   };
   const valid = !Object.values(errs).some(Boolean);
   const auto = okMacro(f.p) && okMacro(f.fat) && okMacro(f.c) ? kcal([n(f.p), n(f.fat), n(f.c)]) : null;

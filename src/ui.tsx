@@ -148,7 +148,7 @@ export const errText = (e: unknown) => {
  * sizes the grid cell the input sits in, so nothing is clipped and there is no empty space on any device.
  */
 /** Keeps what may be typed: up to 4 digits, and with `decimal` a comma (a dot becomes one) and up to 2 digits after it. */
-const amountText = (v: string, decimal?: boolean) => {
+export const amountText = (v: string, decimal?: boolean) => {
   if (!decimal) return v.replace(/\D/g, '').slice(0, 4);
   const [int, ...rest] = v.replace(/\./g, ',').replace(/[^\d,]/g, '').split(',');
   return rest.length ? `${int.slice(0, 4)},${rest.join('').slice(0, 2)}` : int.slice(0, 4);

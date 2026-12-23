@@ -15,6 +15,7 @@ const COLORS = ['var(--chart)', 'var(--warn)', 'var(--good)'];
 const NAMES = ['Белки', 'Жиры', 'Углеводы'];
 const amount = (e: Entry) => (e.portions && e.portionName ? `${fmtG(e.portions)} ${e.portionName}` : `${fmtG(e.grams)} г`);
 const COPY_ICON = 'M8 8h11v11H8zM5 16V5h11';
+const RATIO_ICON = 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4';
 const TRASH_ICON = 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3';
 
 async function deleteEntry(e: Entry) {
@@ -160,7 +161,10 @@ export function FoodScreen({ date }: { date?: string }) {
       </div>
       <div className="between" style={{ gap: 8, minHeight: 36 }}>
         <h1 className="display a-h ell" style={{ fontSize: 17, minWidth: 0 }}>{dayTitle}</h1>
-        {rel !== 0 ? <a href={`#/food/${t}`} style={{ flex: 'none', border: '1.5px solid color-mix(in srgb, var(--acc) 45%, transparent)', background: 'var(--card)', color: 'var(--acc)', borderRadius: 999, padding: '6px 12px', fontWeight: 800, fontSize: 14 }}>К сегодня</a> : null}
+        <span className="row" style={{ gap: 8, flex: 'none' }}>
+          {rel !== 0 ? <a href={`#/food/${t}`} style={{ flex: 'none', border: '1.5px solid color-mix(in srgb, var(--acc) 45%, transparent)', background: 'var(--card)', color: 'var(--acc)', borderRadius: 999, padding: '6px 12px', fontWeight: 800, fontSize: 14 }}>К сегодня</a> : null}
+          <a href="#/food-ratio" aria-label="Пересчёт сырого и готового веса" className="chip" style={{ gap: 6, height: 36, padding: '0 12px' }}><Icon d={RATIO_ICON} size={18} />Вес</a>
+        </span>
       </div>
       {nn ? <NoNormCard /> : null}
       <div className="card row a-in" style={{ borderRadius: 22, padding: 14, gap: 16 }}>

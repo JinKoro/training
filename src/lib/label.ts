@@ -79,7 +79,7 @@ export function parseLabel(raw: string): Omit<LabelMacros, 'text'> {
     const m = t.match(new RegExp(`(?:${re.source})` + String.raw`[^0-9]{0,24}?(\d{1,3}(?:[.,]\d{1,2})?)`));
     if (!m) return null;
     const v = Number(m[1].replace(',', '.'));
-    return Number.isFinite(v) && v <= 100 ? Math.round(v * 10) / 10 : null;
+    return Number.isFinite(v) && v <= 100 ? Math.round(v * 100) / 100 : null;
   };
   // "250 ккал" / "1046 кДж / 250 kcal" (kcal reads as «ксаl» after the look-alike swap); else "ккал: 250".
   const kc = t.match(/(?:^|[^\d.,])(\d{1,3}(?:[.,]\d{1,2})?)\s*к[кс]а[лl]/) ?? t.match(/к[кс]а[лl][^0-9]{0,12}?(\d{1,3}(?:[.,]\d{1,2})?)/);

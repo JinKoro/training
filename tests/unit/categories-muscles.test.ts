@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { FOOD_CATS, guessSub, SUB_INFO } from '../../src/lib/categories';
+// @ts-expect-error plain JS
+import { FOOD_CAT_SVGS } from '../../src/art/foodCats.js';
+// @ts-expect-error plain JS
+import { guessSub as serverGuess, SUB_NAMES } from '../../worker/src/categories.js';
 import { KIND_MUSCLES } from '../../src/lib/kindMuscles';
 import { MUSCLE_RU } from '../../src/lib/calc';
 
@@ -12,7 +16,23 @@ describe('FOOD_CATS / SUB_INFO', () => {
   });
 });
 
+describe('food categories: app, server and pictures agree', () => {
+  it('every category has a picture and the same name on the server', () => {
+    expect(SUB_NAMES).toEqual(Object.fromEntries(Object.entries(SUB_INFO).map(([id, s]) => [id, s.name])));
+    for (const id of Object.keys(SUB_INFO)) expect(FOOD_CAT_SVGS[id], id).toBeTruthy();
+  });
+});
+
 describe('guessSub', () => {
+  it.each([
+    ['Творожный сыр', 'curd_cheese'], ['Сыр творожный с зеленью', 'curd_cheese'], ['Творожный сырок', 'curd_snack'],
+    ['Творожная масса с изюмом', 'curd_dessert'], ['Творожок суперкид', 'curd_dessert'], ['Паста творожная', 'curd_dessert'],
+    ['Сыр «Моцарелла» мини', 'soft_cheese'], ['Сыр плавленый Дружба', 'melted_cheese'], ['Молоко сгущённое', 'condensed'],
+    ['Мёд гречишный', 'honey'], ['Джем малина', 'jam'], ['Оливки без косточки', 'olives'], ['Оливковое масло', 'oil'],
+    ['Авокадо', 'avocado'], ['Кукуруза сладкая', 'corn'], ['Суп-пюре с грибами', 'soup'], ['Роллтон', 'instant'],
+    ['Ролл с лососем', 'sushi'], ['Шаурма с курицей', 'fast_food'],
+  ])('%s → %s, on the server too', (name, sub) => { expect(guessSub(name)).toBe(sub); expect(serverGuess(name)).toBe(sub); });
+
   it.each([
     ['Картофель молодой', 'potato'],
     ['Курица филе', 'chicken'],
