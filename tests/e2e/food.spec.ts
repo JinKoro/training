@@ -21,7 +21,10 @@ test.describe('Food diary', () => {
     await search(page).fill('гречка вар');
     await page.getByRole('link', { name: /Гречка варёная/ }).first().click();
     await expect(page.getByRole('heading', { name: 'Гречка варёная' })).toBeVisible();
-    await expect(page.getByLabel('Граммы')).toHaveValue('100');
+    // the weight starts empty: nothing is added until it is typed or picked
+    await expect(page.getByLabel('Граммы')).toHaveValue('');
+    await expect(page.getByLabel('Граммы')).toHaveAttribute('placeholder', '0');
+    await expect(page.getByRole('button', { name: 'Добавить в завтрак' })).toBeDisabled();
     await page.getByRole('button', { name: '150 г' }).click();
     await expect(page.getByLabel('Граммы')).toHaveValue('150');
     await expect(page.locator('.num', { hasText: fmt(BUCK.k * 1.5) }).first()).toBeVisible();
@@ -584,6 +587,7 @@ test.describe('Food diary', () => {
     await open(page, `food/${D}/add/lunch`);
     await search(page).fill('Гречка вар');
     await page.getByRole('link', { name: /Гречка варёная/ }).first().click();
+    await page.getByRole('button', { name: '100 г' }).click();
     await page.getByRole('button', { name: 'Добавить в обед' }).click();
     await expect(search(page)).toHaveValue('Гречка вар');
     await page.getByRole('button', { name: /Готово, добавлено/ }).click();
@@ -609,6 +613,7 @@ test.describe('Food diary', () => {
     await page.getByLabel('Углеводы, г').fill('30');
     await page.getByRole('button', { name: 'Сохранить и выбрать вес' }).click();
     await expect(page.getByRole('heading', { name: 'Сырок тестовый' })).toBeVisible();
+    await page.getByRole('button', { name: '100 г' }).click();
     await page.getByRole('button', { name: 'Добавить в перекус' }).click();
     await expect(page).toHaveURL(new RegExp(`#/food/${D}/add/snack$`), { timeout: 3000 });
   });

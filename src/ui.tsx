@@ -153,13 +153,13 @@ export const amountText = (v: string, decimal?: boolean) => {
   const [int, ...rest] = v.replace(/\./g, ',').replace(/[^\d,]/g, '').split(',');
   return rest.length ? `${int.slice(0, 4)},${rest.join('').slice(0, 2)}` : int.slice(0, 4);
 };
-export function AmountInput({ value, onChange, unit, size, label, decimal }: { value: string; onChange: (v: string) => void; unit: string; size: number; label: string; decimal?: boolean }) {
+export function AmountInput({ value, onChange, unit, size, label, decimal, placeholder }: { value: string; onChange: (v: string) => void; unit: string; size: number; label: string; decimal?: boolean; placeholder?: string }) {
   const font: React.CSSProperties = { fontFamily: 'var(--display)', fontWeight: 800, fontSize: size, lineHeight: 1.1, letterSpacing: 0 };
   return (
     <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: Math.round(size * 0.18) }}>
       <span style={{ display: 'inline-grid' }}>
         <span aria-hidden="true" style={{ ...font, gridArea: '1 / 1', visibility: 'hidden', whiteSpace: 'pre', padding: '0 1px' }}>{value || '0'}</span>
-        <input aria-label={label} inputMode={decimal ? 'decimal' : 'numeric'} size={1} value={value} onChange={(e) => onChange(amountText(e.target.value, decimal))}
+        <input className="amount" placeholder={placeholder} aria-label={label} inputMode={decimal ? 'decimal' : 'numeric'} size={1} value={value} onChange={(e) => onChange(amountText(e.target.value, decimal))}
           style={{ ...font, gridArea: '1 / 1', width: '100%', minWidth: 0, padding: 0, margin: 0, border: 0, background: 'none', outline: 'none', color: 'var(--ink)', textAlign: 'center' }} />
       </span>
       <b style={{ ...font, fontSize: Math.round(size * 0.55) }}>{unit}</b>

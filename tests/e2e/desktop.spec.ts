@@ -187,6 +187,7 @@ test.describe('Desktop layout (1440×900)', () => {
     await expect(page.getByRole('tab', { name: 'Блюда' })).toHaveCount(0);
     await page.getByLabel('Поиск по всем продуктам').fill('Гречка вар');
     await page.locator('button.row', { hasText: 'Гречка варёная' }).first().click();
+    await page.getByRole('button', { name: '100 г' }).click();
     await page.getByRole('button', { name: 'Добавить в блюдо' }).click();
     await expect(ings.locator('button.row', { hasText: 'Гречка варёная' })).toContainText('100 г');
     await expect(page.getByText('Всё блюдо · 100 г')).toBeVisible();

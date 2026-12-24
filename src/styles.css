@@ -195,4 +195,5 @@ html[data-theme="dark"] .live-bar { box-shadow: none; }
 .spinner { display: inline-block; flex: none; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 /* a hint inside an empty field (not a value): regular weight, smaller */
+.amount::placeholder { color: var(--muted); opacity: 1; }
 .input.ph-hint::placeholder { font-family: var(--font); font-weight: 600; font-size: 16px; }

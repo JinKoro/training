@@ -400,9 +400,9 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
   // The flag is for this visit only: leaving with ‹ Назад must not send a later «Добавить» back in history.
   useEffect(() => () => { cameFromAdd = false; }, []);
   const q = useQuery<{ product?: FoodItem; dish?: FoodItem }>(type === 'dish' ? `/dishes/${id}` : `/products/${id}`);
-  const last = useQuery<{ grams: number | null }>(`/food/last-grams?type=${type}&id=${id}`);
   const m = asMeal(meal);
-  const [grams, setGrams] = useState<string | null>(null);
+  // Starts empty: the weight is typed or picked from the chips below, never guessed.
+  const [grams, setGrams] = useState('');
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
@@ -424,12 +424,9 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
     try { await api('DELETE', `/products/${id}`); forget(`/products/${id}`, `/food/last-grams?type=product&id=${id}`); invalidate('/products', '/food/recent', '/diary'); toast('Продукт удалён'); history.back(); }
     catch (e) { toast(e instanceof ApiError && e.code === 'product_in_dish' ? 'Продукт есть в блюде, сначала уберите его оттуда' : errText(e)); setBusy(false); setMenu(false); }
   };
-  useEffect(() => {
-    if (it && last.data && grams === null) setGrams(fmtG(last.data.grams ?? it.portionG ?? 100));
-  }, [it, last.data, grams]);
   useEffect(() => { if (it?.cookedWeight && batch === null) setBatch(String(Math.round(it.cookedWeight))); }, [it, batch]);
   if (q.error) return <Screen className="modal"><ErrorBox error={q.error} retry={q.reload} /></Screen>;
-  if (!it || grams === null) return <Screen className="modal"><Skeleton n={3} /></Screen>;
+  if (!it) return <Screen className="modal"><Skeleton n={3} /></Screen>;
   const g = gramsIn(grams);
   const piece = it.portionName === 'шт' && it.portionG ? it.portionG : null;
   const step = piece ?? 50;
@@ -523,8 +520,8 @@ export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type:
           <button aria-label="Меньше" onClick={() => setGrams(fmtG(Math.max(0, g - step)))} style={{ width: 52, height: 52, borderRadius: 26, background: 'var(--card)', fontSize: 22, fontWeight: 800 }}>−</button>
           <div style={{ minWidth: 140, display: 'flex', justifyContent: 'center' }}>
             {piece
-              ? <AmountInput label="Штук" value={fmtG(g / piece)} onChange={(v) => setGrams(fmtG(Math.round(gramsIn(v) * piece)))} unit="шт" size={46} />
-              : <AmountInput label="Граммы" value={grams} onChange={setGrams} unit="г" size={46} decimal />}
+              ? <AmountInput label="Штук" value={grams === '' ? '' : fmtG(g / piece)} onChange={(v) => setGrams(v === '' ? '' : fmtG(Math.round(gramsIn(v) * piece)))} unit="шт" size={46} placeholder="0" />
+              : <AmountInput label="Граммы" value={grams} onChange={setGrams} unit="г" size={46} decimal placeholder="0" />}
           </div>
           <button aria-label="Больше" onClick={() => setGrams(fmtG(Math.min(5000, g + step)))} style={{ width: 52, height: 52, borderRadius: 26, background: 'var(--card)', fontSize: 22, fontWeight: 800 }}>+</button>
         </div>
