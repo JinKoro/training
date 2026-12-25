@@ -198,10 +198,12 @@ html[data-theme="dark"] .live-bar { box-shadow: none; }
 .amount::placeholder { color: var(--muted); opacity: 1; }
 .input.ph-hint::placeholder { font-family: var(--font); font-weight: 600; font-size: 16px; }
 
-/* New Year snow (src/snow.tsx): over everything, but never in the way of a tap. */
-.snow { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 2147483000; --flake: rgba(146, 166, 194, .75); }
-:root[data-theme="dark"] .snow { --flake: rgba(255, 255, 255, .8); }
-.snow > span { position: absolute; top: -12px; will-change: transform; animation: snow-fall linear infinite; }
-.snow > span > i { display: block; border-radius: 50%; background: var(--flake); animation: snow-sway ease-in-out infinite alternate; }
-@keyframes snow-fall { to { transform: translateY(calc(var(--app-h, 100vh) + 24px)); } }
+/* New Year snow (src/snow.tsx): only the top third of the screen, never in the way of a tap. */
+.snow { position: fixed; left: 0; right: 0; top: 0; height: calc(var(--app-h, 100vh) * .36); pointer-events: none; overflow: hidden; z-index: 2147483000; color: rgba(146, 166, 194, .85); }
+:root[data-theme="dark"] .snow { color: rgba(255, 255, 255, .85); }
+.snow > span { position: absolute; top: -18px; will-change: transform, opacity; animation: snow-fall linear infinite; }
+.snow > span > i { display: block; animation: snow-sway ease-in-out infinite alternate; }
+.snow svg { display: block; animation: snow-spin linear infinite; }
+@keyframes snow-fall { 0% { transform: none; opacity: 0; } 12% { opacity: 1; } 65% { opacity: 1; } 100% { transform: translateY(calc(var(--app-h, 100vh) * .36)); opacity: 0; } }
 @keyframes snow-sway { from { transform: translateX(calc(var(--drift) * -1)); } to { transform: translateX(var(--drift)); } }
+@keyframes snow-spin { to { transform: rotate(360deg); } }

@@ -57,7 +57,7 @@ export default function App() {
     <ThemeContext.Provider value={theme}>
       {token ? <Authed wide={wide} pref={pref} setPref={(p) => { setPref(p); storePref(p); }} onLogout={() => { setToken(null); clearCache(); setTok(null); go('login'); }} />
         : <AuthScreen wide={wide} onAuthed={onAuthed} />}
-      <Snow count={wide ? 70 : 36} />
+      <Snow count={wide ? 44 : 22} />
     </ThemeContext.Provider>
   );
 }

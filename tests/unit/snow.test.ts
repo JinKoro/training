@@ -10,12 +10,12 @@ describe('snow', () => {
     expect(isSnowSeason(new Date(2027, 0, 15))).toBe(false);
     expect(isSnowSeason(new Date(2027, 6, 1))).toBe(false);
   });
-  it('makes the same small, slow flakes every time', () => {
+  it('makes the same small, slow snowflakes every time', () => {
     const a = makeFlakes(36);
     expect(a).toEqual(makeFlakes(36));
     for (const f of a) {
-      expect(f.size).toBeGreaterThanOrEqual(3); expect(f.size).toBeLessThanOrEqual(8);
-      expect(f.fall).toBeGreaterThanOrEqual(11); expect(f.x).toBeLessThanOrEqual(100);
+      expect(f.size).toBeGreaterThanOrEqual(8); expect(f.size).toBeLessThanOrEqual(16);
+      expect(f.fall).toBeGreaterThanOrEqual(7); expect(f.x).toBeLessThanOrEqual(100);
       expect(f.delay).toBeLessThanOrEqual(0);
     }
   });
