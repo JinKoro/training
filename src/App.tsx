@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, getToken, setToken, setUnauthorizedHandler } from './lib/api';
 import { clearCache, invalidate, useQuery } from './lib/query';
 import { go, useRoute } from './lib/router';
+import { Snow } from './snow';
 import { ThemeContext, readStoredPref, storePref, useResolvedTheme, type ThemePref } from './lib/theme';
 import type { Exercise, Me, Program } from './lib/types';
 import { AppContext, useApp, type AppCtx } from './app-context';
@@ -56,6 +57,7 @@ export default function App() {
     <ThemeContext.Provider value={theme}>
       {token ? <Authed wide={wide} pref={pref} setPref={(p) => { setPref(p); storePref(p); }} onLogout={() => { setToken(null); clearCache(); setTok(null); go('login'); }} />
         : <AuthScreen wide={wide} onAuthed={onAuthed} />}
+      <Snow count={wide ? 70 : 36} />
     </ThemeContext.Provider>
   );
 }
