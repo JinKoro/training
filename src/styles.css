@@ -199,8 +199,8 @@ html[data-theme="dark"] .live-bar { box-shadow: none; }
 .input.ph-hint::placeholder { font-family: var(--font); font-weight: 600; font-size: 16px; }
 
 /* New Year snow (src/snow.tsx): only the top third of the screen, never in the way of a tap. */
-.snow { position: fixed; left: 0; right: 0; top: 0; height: calc(var(--app-h, 100vh) * .36); pointer-events: none; overflow: hidden; z-index: 2147483000; color: rgba(146, 166, 194, .85); }
-:root[data-theme="dark"] .snow { color: rgba(255, 255, 255, .85); }
+.snow { position: fixed; left: 0; right: 0; top: 0; height: calc(var(--app-h, 100vh) * .36); pointer-events: none; overflow: hidden; z-index: 2147483000; color: rgba(146, 166, 194, .6); }
+:root[data-theme="dark"] .snow { color: rgba(255, 255, 255, .6); }
 .snow > span { position: absolute; top: -18px; will-change: transform, opacity; animation: snow-fall linear infinite; }
 .snow > span > i { display: block; animation: snow-sway ease-in-out infinite alternate; }
 .snow svg { display: block; animation: snow-spin linear infinite; }
