@@ -5,13 +5,16 @@ import { api, ApiError } from '../lib/api';
 import { MEALS, MEAL_IN, MEAL_RU, fmt, fmtG, gramsIn, fmtKcal, isPer100, kcal, kcal100, kcalAt, kcalTenths, macroLine, macrosFit, sumKcal } from '../lib/calc';
 import { addDays, dayMonth, diffDays, isDayStr, today } from '../lib/dates';
 import { getCamera, parkCamera } from '../lib/camera';
+import { addFood, changeFood, foodKey, markCount, markOf, mealKey, removeFood, useMarks } from '../lib/added';
+import { holdKeyboard, takeKeyboard } from '../lib/keyboard';
 import { invalidate, seed, useQuery, forget } from '../lib/query';
 import { go, onBackClick, replace } from '../lib/router';
 import type { Entry, FoodItem, Meal } from '../lib/types';
 import { FOOD_CATS, SUB_INFO, guessSub } from '../lib/categories';
 import { FoodArt, Icon } from '../art';
-import { AmountInput, ErrorBox, MoreButton, Screen, Sheet, Skeleton, Spinner, TOAST_MS, errText, menuRow, toast } from '../ui';
+import { AmountInput, ErrorBox, MoreButton, Screen, Sheet, Skeleton, Spinner, errText, menuRow, toast } from '../ui';
 import { SearchInput } from './ExercisePicker';
+import { DishAdd } from './DishAdd';
 import { AmountSheet, SwipeToDelete, Tiles } from './Food';
 
 const CAMERA_HTML = '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>';
@@ -57,18 +60,24 @@ const PLUS: React.CSSProperties = { width: 36, height: 36, borderRadius: 18, bor
 
 const CHECK_ICON = 'M5 12.5l4.5 4.5L19 7.5';
 
+/** Takes an added food out of the meal, with «Вернуть» for a while. */
+function takeOut(panel: string, it: Pick<FoodItem, 'type' | 'id' | 'name'>) {
+  const back = removeFood(panel, foodKey(it), (e) => toast(errText(e)));
+  toast(`Убрано: ${it.name}`, { label: 'Вернуть', run: back });
+}
+
 /**
  * A food row. Tapping it, or its "+", opens the weight/amount screen. Rows that pass onAdd (Recent, Yesterday)
- * add right away; their "+" turns into an animated check for as long as the toast is shown.
+ * add right away. A food added to this meal (`panel`) keeps a green check instead of the "+": a tap on it takes it out.
  */
-function ItemRow({ it, href, sub, onAdd, rowKey, onOpen, onPick }: {
-  it: FoodItem; href: string; sub?: string; onAdd?: () => Promise<boolean>; rowKey?: string; onOpen?: () => void;
+function ItemRow({ it, href, sub, onAdd, panel, onOpen, onPick }: {
+  it: FoodItem; href: string; sub?: string; onAdd?: () => void; panel?: string; onOpen?: () => void;
   /** Instead of following `href` (picking a dish ingredient stays on the dish screen). */
   onPick?: () => void;
 }) {
-  useAddedStore();
-  const done = !!rowKey && (checkedUntil.get(rowKey) ?? 0) > Date.now();
-  const add = async () => { if (onAdd && !done) await onAdd(); };
+  useMarks();
+  const mark = panel ? markOf(panel, foodKey(it)) : undefined;
+  const done = !!mark;
   const ease = 'cubic-bezier(.34,1.3,.5,1)'; // soft overshoot
   const glyph = (child: React.ReactNode, on: boolean) => (
     <span aria-hidden="true" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: on ? 1 : 0, transform: on ? 'scale(1) rotate(0deg)' : 'scale(.3) rotate(-120deg)', transition: `opacity .45s ease, transform .6s ${ease}` }}>
@@ -78,48 +87,43 @@ function ItemRow({ it, href, sub, onAdd, rowKey, onOpen, onPick }: {
   const main = (
     <>
       <FoodArt kind={it.icon} size={44} />
-      <div className="grow" style={{ minWidth: 0 }}><b>{it.name}</b><div className="sub ell">{sub ?? subtitle(it)}</div></div>
+      <div className="grow" style={{ minWidth: 0 }}><b>{it.name}</b>
+        {mark ? <div className="sub ell" style={{ color: 'var(--goodT)' }}>Добавлено {gramsText(it, mark.grams)} · {fmt(mark.kcal)} ккал</div>
+          : <div className="sub ell">{sub ?? subtitle(it)}</div>}
+      </div>
     </>
   );
-  const pick = () => { onOpen?.(); onPick!(); };
+  const open = () => { if (it.type === 'product') holdKeyboard(); onOpen?.(); };
+  const pick = () => { open(); onPick!(); };
+  const follow = () => { cameFromAdd = true; open(); };
+  const circle = (
+    <span style={{ ...PLUS, position: 'relative', background: done ? 'var(--good)' : 'transparent', borderColor: done ? 'var(--good)' : 'var(--acc)', color: done ? '#fff' : 'var(--acc)', transition: 'background .5s ease, border-color .5s ease, color .5s ease' }}>
+      {glyph('+', !done)}{done ? glyph(<Icon d={CHECK_ICON} size={18} />, done) : null}
+    </span>
+  );
   return (
-    <div className="row a-in" style={{ minHeight: 56, gap: 12 }}>
+    <div className="row a-in" style={{ minHeight: 56, gap: 8 }}>
       {onPick
         ? <button onClick={pick} className="row grow" style={{ gap: 12, minWidth: 0, textAlign: 'left' }}>{main}</button>
-        : <a href={href} onClick={() => { cameFromAdd = true; onOpen?.(); }} className="row grow" style={{ gap: 12, minWidth: 0 }}>{main}</a>}
-      {onAdd ? (
-        <button aria-label={done ? `${it.name} добавлен` : `Добавить ${it.name}`} onClick={() => void add()}
-          style={{ ...PLUS, position: 'relative', background: done ? 'var(--good)' : 'transparent', borderColor: done ? 'var(--good)' : 'var(--acc)', color: done ? '#fff' : 'var(--acc)', transition: 'background .5s ease, border-color .5s ease, color .5s ease' }}>
-          {glyph('+', !done)}{glyph(<Icon d={CHECK_ICON} size={18} />, done)}
-        </button>
-      ) : onPick ? <button onClick={pick} aria-label={`Выбрать вес: ${it.name}`} style={PLUS}>+</button>
-        : <a href={href} onClick={() => { cameFromAdd = true; onOpen?.(); }} aria-label={`Выбрать вес: ${it.name}`} style={PLUS}>+</a>}
+        : <a href={href} onClick={follow} className="row grow" style={{ gap: 12, minWidth: 0 }}>{main}</a>}
+      {done ? <button aria-label={`Убрать: ${it.name}`} onClick={() => takeOut(panel!, it)} style={HIT}>{circle}</button>
+        : onAdd ? <button aria-label={`Добавить ${it.name}`} onClick={onAdd} style={HIT}>{circle}</button>
+          : onPick ? <button onClick={pick} aria-label={`Выбрать вес: ${it.name}`} style={HIT}>{circle}</button>
+            : <a href={href} onClick={follow} aria-label={`Выбрать вес: ${it.name}`} style={HIT}>{circle}</a>}
     </div>
   );
 }
+/** The whole 44 px around the round button takes the tap. */
+const HIT: React.CSSProperties = { width: 44, height: 44, marginRight: -4, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' };
 
-/**
- * What was added from the add panel, kept outside the list so a list reload does not reset it:
- * the count per day+meal (shown on the back button) and which rows show a checkmark right now.
- */
-const addedCount = new Map<string, number>();
-const checkedUntil = new Map<string, number>();
-const subs = new Set<() => void>();
-const notify = () => subs.forEach((f) => f());
-function useAddedStore() {
-  const [, tick] = useState(0);
-  useEffect(() => { const f = () => tick((x) => x + 1); subs.add(f); return () => { subs.delete(f); }; }, []);
-}
-function markAdded(panelKey: string, rowKey?: string) {
-  addedCount.set(panelKey, (addedCount.get(panelKey) ?? 0) + 1);
-  if (rowKey) { checkedUntil.set(rowKey, Date.now() + TOAST_MS); window.setTimeout(notify, TOAST_MS + 20); }
-  notify();
-}
-/** The food day calls this: a new visit to the add panel starts counting from zero, with an empty search. */
-export function resetAdded() {
-  addedCount.clear(); checkedUntil.clear();
-  for (const [k, v] of panelState) panelState.set(k, { ...v, q: '' });
-}
+/** The food day calls this: a new visit to the add panel starts with an empty search (the checks stay). */
+export function resetAdded() { for (const [k, v] of panelState) panelState.set(k, { ...v, q: '' }); }
+
+/** The body of POST /diary for a product: whole pieces are kept as pieces. */
+const productBody = (date: string, meal: Meal, it: FoodItem, g: number) => {
+  const pcs = it.portionG ? g / it.portionG : 0;
+  return { date, meal, itemType: 'product', itemId: it.id, grams: g, portions: pcs > 0.5 && Math.abs(pcs - Math.round(pcs)) < 1e-6 ? Math.round(pcs) : null };
+};
 
 /** Set when the weight screen is opened from the add panel, so adding there goes back to the same list/search. */
 let cameFromAdd = false;
@@ -181,17 +185,20 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
   const curTab: Tab = ing && tab === 'dishes' ? 'recent' : tab;
   const tabs = ing ? TABS.filter(([k]) => k !== 'dishes') : TABS;
   const itemHref = (it: FoodItem) => `#/food/${d}/item/${it.type}/${it.id}/${m}`;
-  const rowKey = (it: FoodItem) => `${key}:${it.type}${it.id}`;
+  const panel = ing ? undefined : mealKey(d, m);
   const pickOf = (it: FoodItem) => (ing ? () => ing.onPick(it) : undefined);
-  // Optimistic: the tick and toast show at once, the request goes in the background (an error still shows a toast).
-  const quick = (it: FoodItem, g: number) => async (): Promise<boolean> => {
-    if (ing) { ing.onAdd(it, g); return true; }
+  // The check shows at once, the request goes in the background (an error takes the check back and shows a toast).
+  const quick = (it: FoodItem, g: number) => () => {
+    if (ing) { ing.onAdd(it, g); return; }
+    const p = mealKey(d, m);
+    const say = (e: unknown) => toast(errText(e));
+    if (it.type === 'dish') {
+      addFood(p, foodKey(it), { grams: g, kcal: kcalAt(it, g), path: '/diary/dish', body: { date: d, meal: m, dishId: it.id, portion: g } }, say);
+      toast(`${it.name} — ${MEAL_IN[m]}`, { label: 'Отменить', run: () => takeOut(p, it) });
+      return;
+    }
+    addFood(p, foodKey(it), { grams: g, kcal: kcalAt(it, g), path: '/diary', body: productBody(d, m, it, g) }, say);
     toast(`${it.name} — ${MEAL_IN[m]}`);
-    markAdded(key, rowKey(it));
-    api('POST', '/diary', { date: d, meal: m, itemType: it.type, itemId: it.id, grams: g, portions: it.portionG && Math.abs(g / it.portionG - Math.round(g / it.portionG)) < 1e-6 && Math.round(g / it.portionG) > 0 ? Math.round(g / it.portionG) : null })
-      .then(() => invalidate('/diary', '/food/recent'))
-      .catch((e) => toast(errText(e)));
-    return true;
   };
   const newProduct = `#/food/${d}/new-product/${m}/${encodeURIComponent(s ? `name:${s}` : '-')}`;
 
@@ -210,7 +217,7 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
       .sort((a, b) => a.t - b.t || a.r - b.r || a.k - b.k || a.i - b.i).map((x) => x.it);
     body = !found ? wait(hits, 4) : (
       <div className="col" style={{ gap: 4 }}>
-        {found.map((it) => <ItemRow key={`${it.type}${it.id}`} it={it} href={itemHref(it)} onPick={pickOf(it)} onOpen={remember} sub={`${subtitle(it)}${it.type !== 'product' ? '' : it.createdBy === me.user.id ? ' · мой продукт' : it.base === false ? ' · добавлен пользователем' : ''}`} />)}
+        {found.map((it) => <ItemRow key={`${it.type}${it.id}`} it={it} href={itemHref(it)} onPick={pickOf(it)} panel={panel} onOpen={remember} sub={`${subtitle(it)}${it.type !== 'product' ? '' : it.createdBy === me.user.id ? ' · мой продукт' : it.base === false ? ' · добавлен пользователем' : ''}`} />)}
         {!found.length ? <span className="muted" style={{ padding: '12px 0' }}>Ничего не нашлось</span> : null}
         {!ing ? <a className="btn ghost" href={newProduct} style={{ height: 48, borderRadius: 18, fontSize: 15, marginTop: 8 }}>+ Добавить продукт</a> : null}
       </div>
@@ -237,7 +244,7 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
     const items = recent.data?.items.filter((it) => !ing || it.type === 'product');
     body = !items ? wait(recent, 4) : items.length ? (
       <div className="col" style={{ gap: 4 }}>
-        {items.map((it) => <ItemRow key={`${it.type}${it.id}`} it={it} href={itemHref(it)} onPick={pickOf(it)} sub={`${WHEN(it.lastDate!, d)} · ${gramsText(it, it.lastGrams!)} · ${fmt(kcalAt(it, it.lastGrams!))} ккал`} onAdd={quick(it, it.lastGrams!)} rowKey={rowKey(it)} />)}
+        {items.map((it) => <ItemRow key={`${it.type}${it.id}`} it={it} href={itemHref(it)} onPick={pickOf(it)} sub={`${WHEN(it.lastDate!, d)} · ${gramsText(it, it.lastGrams!)} · ${fmt(kcalAt(it, it.lastGrams!))} ккал`} onAdd={quick(it, it.lastGrams!)} panel={panel} />)}
       </div>
     ) : <div className="empty">За последние 3 дня {MEAL_GEN_PL[m]} не было</div>;
   } else if (curTab === 'yesterday') {
@@ -255,7 +262,7 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
               {list.map((e) => {
                 const it = entryItem(e);
                 const sub = `${gramsText({ ...(it ?? { portionName: e.portionName, portionG: e.portionG }) } as FoodItem, e.grams)} · ${fmt(kcalAt(e, e.grams))} ккал`;
-                return it ? <ItemRow key={e.id} it={it} href={itemHref(it)} onPick={pickOf(it)} sub={sub} onAdd={quick(it, e.grams)} rowKey={rowKey(it)} /> : null;
+                return it ? <ItemRow key={e.id} it={it} href={itemHref(it)} onPick={pickOf(it)} sub={sub} onAdd={quick(it, e.grams)} panel={panel} /> : null;
               })}
             </div>
           );
@@ -267,7 +274,7 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
     const toSearch = () => { searchRef.current?.querySelector('input')?.focus(); searchRef.current?.scrollIntoView({ block: 'center' }); };
     body = !own ? wait(mine, 3) : (
       <div className="col" style={{ gap: 4 }}>
-        {own.map((it) => <ItemRow key={it.id} it={it} href={itemHref(it)} onPick={pickOf(it)} />)}
+        {own.map((it) => <ItemRow key={it.id} it={it} href={itemHref(it)} onPick={pickOf(it)} panel={panel} />)}
         <div className="card col" style={{ marginTop: own.length ? 10 : 4, gap: 6, alignItems: 'flex-start' }}>
           <b style={{ fontWeight: 700 }}>{own.length ? 'Остальные продукты, в том числе добавленные другими, ищите через поиск.' : 'Здесь будут продукты, которые вы добавите сами. Остальные ищите через поиск.'}</b>
           <button className="btn sec" style={{ height: 48, borderRadius: 18, fontSize: 15, alignSelf: 'stretch' }} onClick={toSearch}>Найти в поиске</button>
@@ -281,10 +288,10 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
     body = !list ? wait(dishes, 3) : (
       <div className="col" style={{ gap: 4 }}>
         <a className="btn ghost" href={`#/food/${d}/dish/${m}`} style={{ height: 48, borderRadius: 18, fontSize: 15, marginBottom: 6 }}>+ Новое блюдо</a>
-        {list.map((it) => <ItemRow key={it.id} it={it} href={itemHref(it)} />)}
+        {list.map((it) => <ItemRow key={it.id} it={it} href={itemHref(it)} panel={panel} />)}
         {!list.length ? <span className="muted" style={{ padding: '12px 0' }}>Для {MEAL_GEN[m]} блюд пока нет</span> : null}
         {other.length ? <span className="label" style={{ marginTop: 14 }}>Для других приёмов пищи</span> : null}
-        {other.map((it) => <ItemRow key={it.id} it={it} href={itemHref(it)} sub={`${MEALS.filter((x) => it.meals!.includes(x)).map((x) => MEAL_ACC[x]).join(', ')} · ${fmtKcal(kcal100(it), kcalTenths(it))} ккал на 100 г`} />)}
+        {other.map((it) => <ItemRow key={it.id} it={it} href={itemHref(it)} panel={panel} sub={`${MEALS.filter((x) => it.meals!.includes(x)).map((x) => MEAL_ACC[x]).join(', ')} · ${fmtKcal(kcal100(it), kcalTenths(it))} ккал на 100 г`} />)}
       </div>
     );
   }
@@ -317,11 +324,11 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
 
 /** "‹ Еда" until something is added; then a check with the count of added foods that returns to the day. */
 function BackOrDone({ date, meal }: { date: string; meal: Meal }) {
-  useAddedStore();
-  const n = addedCount.get(`${date}/${meal}`) ?? 0;
+  useMarks();
+  const n = markCount(mealKey(date, meal));
   if (!n) return <a className="link" href={`#/food/${date}`}>‹ Еда</a>;
   return (
-    <button key="done" className="check-pop" aria-label={`Готово, добавлено: ${n}`} onClick={() => { resetAdded(); go('food', date); }}
+    <button key="done" className="check-pop" aria-label={`Готово, добавлено: ${n}`} onClick={() => go('food', date)}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 36, padding: '0 12px 0 8px', borderRadius: 18, background: 'var(--good)', color: '#fff', fontWeight: 800 }}>
       <Icon d={CHECK_ICON} size={18} /><span key={n} className="count-pop num">{n}</span>
     </button>
@@ -402,145 +409,110 @@ export function OwnMacros({ value, onChange, base }: { value: OwnVals | null; on
 /** Picking a dish ingredient: the weight screen adds into the dish draft instead of the diary. */
 interface IngMode { onAdd: (it: FoodItem, grams: number) => void; onBack: () => void }
 
-export function ItemScreen({ date, type, id, meal, ing }: { date?: string; type: 'product' | 'dish'; id: number; meal?: string; ing?: IngMode }) {
-  const d = asDate(date);
+type ItemProps = { date?: string; type: 'product' | 'dish'; id: number; meal?: string; ing?: IngMode };
+export function ItemScreen({ date, type, id, meal, ing }: ItemProps) {
   // The flag is for this visit only: leaving with ‹ Назад must not send a later «Добавить» back in history.
   useEffect(() => () => { cameFromAdd = false; }, []);
-  const q = useQuery<{ product?: FoodItem; dish?: FoodItem }>(type === 'dish' ? `/dishes/${id}` : `/products/${id}`);
-  const m = asMeal(meal);
+  const d = asDate(date), m = asMeal(meal);
+  // Back to where it was picked (search, recent, library...) rather than to the day.
+  const leave = () => { if (cameFromAdd) { cameFromAdd = false; history.back(); } else go('food', d, 'add', m); };
+  if (type === 'dish') return <DishAdd date={d} meal={m} id={id} onDone={leave} />;
+  return <WeightScreen d={d} m={m} id={id} ing={ing} leave={leave} />;
+}
+
+/** The weight of a product: the field is ready to type in, the button stays right above the keyboard. */
+function WeightScreen({ d, m, id, ing, leave }: { d: string; m: Meal; id: number; ing?: IngMode; leave: () => void }) {
+  const { me } = useApp();
+  const q = useQuery<{ product: FoodItem }>(`/products/${id}`);
+  const it = q.data?.product;
+  const panel = mealKey(d, m), food = foodKey({ type: 'product', id });
+  // Already added to this meal (a green check in the list): the same screen changes that entry.
+  const [mark] = useState(() => (ing ? undefined : markOf(panel, food)));
   // Starts empty: the weight is typed or picked from the chips below, never guessed.
-  const [grams, setGrams] = useState('');
+  const [grams, setGrams] = useState(mark ? fmtG(mark.grams) : '');
+  const [ov, setOv] = useState<OwnVals | null>(mark?.own ? ownOf(mark.own) : null);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
-  const [ov, setOv] = useState<OwnVals | null>(null);
-  // A dish: weight of the current batch once cooked
-  const [batch, setBatch] = useState<string | null>(null);
-  const { me } = useApp();
-  const it = q.data?.product ?? q.data?.dish;
-  const parts = useQuery<{ ingredients: { grams: number }[] }>(type === 'dish' && !ing ? `/dishes/${id}/ingredients` : null);
-  const rawW = parts.data ? parts.data.ingredients.reduce((a, x) => a + x.grams, 0) : null;
+  const field = useRef<HTMLInputElement>(null);
+  const ready = !!it;
+  useEffect(() => { if (ready) takeKeyboard(field.current); }, [ready]);
   const removeProduct = async () => {
     if (busy) return;
     setBusy(true);
-    if (type === 'dish') {
-      try { await api('DELETE', `/dishes/${id}`); forget(`/dishes/${id}`, `/dishes/${id}/ingredients`, `/food/last-grams?type=dish&id=${id}`); invalidate('/dishes', '/food/recent', '/diary'); toast('Блюдо удалено'); history.back(); }
-      catch (e) { toast(errText(e)); setBusy(false); setMenu(false); }
-      return;
-    }
     try { await api('DELETE', `/products/${id}`); forget(`/products/${id}`, `/food/last-grams?type=product&id=${id}`); invalidate('/products', '/food/recent', '/diary'); toast('Продукт удалён'); history.back(); }
     catch (e) { toast(e instanceof ApiError && e.code === 'product_in_dish' ? 'Продукт есть в блюде, сначала уберите его оттуда' : errText(e)); setBusy(false); setMenu(false); }
   };
-  useEffect(() => { if (it?.cookedWeight && batch === null) setBatch(String(Math.round(it.cookedWeight))); }, [it, batch]);
   if (q.error) return <Screen className="modal"><ErrorBox error={q.error} retry={q.reload} /></Screen>;
   if (!it) return <Screen className="modal"><Skeleton n={3} /></Screen>;
   const g = gramsIn(grams);
   const piece = it.portionName === 'шт' && it.portionG ? it.portionG : null;
-  const step = piece ?? 50;
   // «Свои ккал и БЖУ»: per 100 g, only for this entry (a label in the library can be wrong); the product stays as it is.
-  const { ok: ovOk, vals: ovVals } = ownCheck(ov);
-  const isDish = it.type === 'dish';
-  const batchOn = isDish && !ing && !!it.cookedWeight && batch !== null;
-  const batchG = batchOn ? n(batch!) : 0;
-  const batchBad = batchOn && !(batchG >= 1 && batchG <= 20000);
-  const batchNew = batchOn && !batchBad && Math.abs(batchG - it.cookedWeight!) >= 0.5;
-  const k = batchNew ? it.cookedWeight! / batchG : 1;
-  const base: FoodItem = batchNew ? { ...it, protein: it.protein * k, fat: it.fat * k, carbs: it.carbs * k, kcal: it.kcal == null ? it.kcal : it.kcal * k, cookedWeight: batchG } : it;
-  const eff: FoodItem = ovVals ? { ...base, ...ovVals } : base;
-  const ovChanged = !!ov && ovOk && (eff.protein !== base.protein || eff.fat !== base.fat || eff.carbs !== base.carbs || kcal100(eff) !== kcal100(base));
+  const { ok: ovOk, vals } = ownCheck(ov);
+  const eff: FoodItem = vals ? { ...it, ...vals } : it;
+  const own = vals && (vals.protein !== it.protein || vals.fat !== it.fat || vals.carbs !== it.carbs || vals.kcal !== kcal100(it)) ? vals : undefined;
   const m100 = per100(eff).map((x) => (x * g) / 100) as [number, number, number];
   // an admin may change or delete any product of the shared library, like their own
-  // a dish is always the user's own: «⋯» changes or deletes it too
-  const own = !ing && (it.type === 'dish' || (it.createdBy === me.user.id || me.user.role === 'admin'));
-  const add = async () => {
-    if (g < 1 || g > 5000 || busy || !ovOk || batchBad) return;
+  const canEdit = !ing && (it.createdBy === me.user.id || me.user.role === 'admin');
+  const ok = g >= 0.01 && g <= 5000 && ovOk;
+  const add = () => {
+    if (!ok || busy) return;
     if (ing) { ing.onAdd(it, g); return; }
     setBusy(true);
-    // a new batch weight is saved first, so the entry counts with it
-    const kept = batchNew
-      ? api('PUT', `/dishes/${it.id}/cooked`, { cookedWeight: batchG }).then(() => { forget(`/dishes/${it.id}`); invalidate('/dishes'); })
-      : Promise.resolve();
-    // Optimistic: go back at once, the request finishes in the background (an error still shows a toast).
-    kept.then(() => api('POST', '/diary', {
-      date: d, meal: m, itemType: it.type, itemId: it.id, grams: g, portions: it.portionG && Math.abs(g / it.portionG - Math.round(g / it.portionG)) < 1e-6 && Math.round(g / it.portionG) > 0 ? Math.round(g / it.portionG) : null,
-      ...(ovChanged ? { custom: { protein: eff.protein, fat: eff.fat, carbs: eff.carbs, kcal: eff.kcal } } : {}),
-    }))
-      .then(() => invalidate('/diary', '/food/recent'))
-      .catch((e) => toast(errText(e)));
-    toast(`${it.name} — ${MEAL_IN[m]}`);
-    markAdded(`${d}/${m}`);
-    // Back to where it was picked (search, recent, library...) rather than to the day.
-    if (cameFromAdd) { cameFromAdd = false; history.back(); } else go('food', d, 'add', m);
+    // Go back at once, the request finishes in the background (an error still shows a toast).
+    const body = productBody(d, m, it, g);
+    const a = { grams: g, kcal: kcalAt(eff, g), own, path: '/diary', body: { ...body, ...(own ? { custom: own } : {}) } };
+    const say = (e: unknown) => toast(errText(e));
+    if (mark && markOf(panel, food)) {
+      changeFood(panel, food, a, { grams: g, portions: body.portions, ...(own ? { custom: own } : mark.own ? { custom: null } : {}) }, say);
+      toast('Сохранено');
+    } else {
+      addFood(panel, food, a, say);
+      toast(`${it.name} — ${MEAL_IN[m]}`);
+    }
+    leave();
   };
-  const wholeG = batchOn && !batchBad ? batchG : it.cookedWeight;
-  const whole = isDish && !ing && wholeG && wholeG <= 5000 ? Math.round(wholeG) : null;
-  const chips: [string, number][] = [['100 г', 100], ['150 г', 150], ['200 г', 200], ...(it.portionG ? [['порция', it.portionG] as [string, number]] : []), ...(whole ? [['всё блюдо', whole] as [string, number]] : [])];
+  const chips: [string, number][] = [['100 г', 100], ['150 г', 150], ['200 г', 200], ...(it.portionG ? [['порция', it.portionG] as [string, number]] : [])];
   return (
-    <Screen className="modal fixed-cta">
-      <Sheet open={menu} onClose={() => setMenu(false)} label={isDish ? 'Блюдо' : 'Продукт'}>
+    <Screen className="modal weigh">
+      <Sheet open={menu} onClose={() => setMenu(false)} label="Продукт">
+        <b style={{ fontSize: 18 }}>{confirmDel ? `Удалить «${it.name}»?` : 'Продукт'}</b>
         {!confirmDel ? (
-          <>
-            <b style={{ fontSize: 18 }}>{isDish ? 'Блюдо' : 'Продукт'}</b>
-            <div className="col" style={{ gap: 0 }}>
-              <a href={isDish ? `#/food/${d}/dish/${m}/edit/${it.id}` : `#/food/${d}/product-edit/${it.id}`} style={menuRow}>Изменить</a>
-              <button onClick={() => setConfirmDel(true)} style={{ ...menuRow, color: 'var(--warn)', borderBottom: 0 }}>{isDish ? 'Удалить блюдо' : 'Удалить продукт'}</button>
-            </div>
-          </>
+          <div className="col" style={{ gap: 0 }}>
+            <a href={`#/food/${d}/product-edit/${it.id}`} style={menuRow}>Изменить</a>
+            <button onClick={() => setConfirmDel(true)} style={{ ...menuRow, color: 'var(--warn)', borderBottom: 0 }}>Удалить продукт</button>
+          </div>
         ) : (
-          <>
-            <b style={{ fontSize: 18 }}>Удалить «{it.name}»?</b>
-            <div className="col" style={{ gap: 0 }}>
-              <button disabled={busy} onClick={() => void removeProduct()} style={{ ...menuRow, color: 'var(--warn)' }}>Да, удалить</button>
-              <button onClick={() => setMenu(false)} style={{ ...menuRow, borderBottom: 0 }}>Нет, оставить</button>
-            </div>
-          </>
+          <div className="col" style={{ gap: 0 }}>
+            <button disabled={busy} onClick={() => void removeProduct()} style={{ ...menuRow, color: 'var(--warn)' }}>Да, удалить</button>
+            <button onClick={() => setMenu(false)} style={{ ...menuRow, borderBottom: 0 }}>Нет, оставить</button>
+          </div>
         )}
       </Sheet>
       <div className="between">
         <button className="link" onClick={() => (ing ? ing.onBack() : history.back())}>‹ Назад</button>
         {/* only the user's own product can be changed or deleted; a shared one is fixed («Свои ккал и БЖУ» below is per entry) */}
-        {own ? <MoreButton onClick={() => { setConfirmDel(false); setMenu(true); }} /> : null}
+        {canEdit ? <MoreButton onClick={() => { setConfirmDel(false); setMenu(true); }} /> : null}
       </div>
-      <div className="col" style={{ alignItems: 'center', gap: 8, textAlign: 'center' }}>
-        <FoodArt kind={it.icon} size={150} />
-        <h1 className="display" style={{ fontSize: 24 }}>{it.name}</h1>
-        <span className="muted" style={{ fontSize: 14 }}>{it.type === 'dish' ? 'своё блюдо' : 'Общая библиотека'}</span>
+      <div className="row" style={{ gap: 14 }}>
+        <FoodArt kind={it.icon} size={64} />
+        <div className="grow"><h1 className="display" style={{ fontSize: 22, lineHeight: 1.15 }}>{it.name}</h1><div className="muted" style={{ fontSize: 14, marginTop: 4 }}>{fmtKcal(kcal100(eff), kcalTenths(eff))} ккал на 100 г</div></div>
       </div>
-      {batchOn ? (
-        <section className="card col" aria-label="Блюдо целиком" style={{ gap: 10, padding: '12px 14px 14px' }}>
-          <div className="between"><span className="muted" style={{ fontWeight: 700 }}>Сырые продукты</span><b className="num">{rawW !== null ? `${fmt(rawW)} г` : '…'}</b></div>
-          <label htmlFor="dish-batch" className="label">Сколько получилось готового, г</label>
-          <input id="dish-batch" className="input" inputMode="decimal" value={batch!} onChange={(e) => setBatch(e.target.value)} aria-invalid={batchBad} aria-describedby="dish-batch-hint"
-            style={{ height: 48, borderRadius: 12, fontWeight: 800, background: 'var(--bg)', borderColor: batchBad ? 'var(--warn)' : 'transparent' }} />
-          <span id="dish-batch-hint" className="sub" style={{ lineHeight: 1.4 }}>
-            {batchBad ? 'От 1 до 20 000 г'
-              : batchNew ? `Было ${fmt(it.cookedWeight!)} г — запомним ${fmt(batchG)} г до следующей варки. Уже записанное не изменится.`
-                : rawW !== null && Math.abs(batchG - rawW) < 0.5 ? 'Не взвешивали — считаем по сырому весу. Взвесьте всё готовое блюдо и впишите, остальное посчитаем сами.'
-                  : 'Вес прошлой варки. Сварили заново — впишите новый.'}
-          </span>
-          {!batchBad ? <div className="between"><span className="muted" style={{ fontWeight: 700 }}>Всё блюдо</span><b className="num">{fmt(kcalAt(base, batchG))} ккал</b></div> : null}
-        </section>
-      ) : null}
-      <div className="col" style={{ alignItems: 'center', gap: 8 }}>
-        <span className="muted" style={{ fontWeight: 700 }}>{batchOn ? 'Ваша порция, г готового' : 'Сколько граммов'}</span>
-        <div className="row" style={{ gap: 16 }}>
-          <button aria-label="Меньше" onClick={() => setGrams(fmtG(Math.max(0, g - step)))} style={{ width: 52, height: 52, borderRadius: 26, background: 'var(--card)', fontSize: 22, fontWeight: 800 }}>−</button>
-          <div style={{ minWidth: 140, display: 'flex', justifyContent: 'center' }}>
-            {piece
-              ? <AmountInput label="Штук" value={grams === '' ? '' : fmtG(g / piece)} onChange={(v) => setGrams(v === '' ? '' : fmtG(Math.round(gramsIn(v) * piece)))} unit="шт" size={46} placeholder="0" />
-              : <AmountInput label="Граммы" value={grams} onChange={setGrams} unit="г" size={46} decimal placeholder="0" />}
-          </div>
-          <button aria-label="Больше" onClick={() => setGrams(fmtG(Math.min(5000, g + step)))} style={{ width: 52, height: 52, borderRadius: 26, background: 'var(--card)', fontSize: 22, fontWeight: 800 }}>+</button>
-        </div>
-        <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
-          {chips.map(([l, v]) => <button key={l} className="chip" aria-pressed={g === v} onClick={() => setGrams(String(v))}>{l}</button>)}
-        </div>
-        {batchOn && !batchBad && g > 0 ? <span id="dish-share" className="sub">{fmt(g)} г из {fmt(batchG)} г — {Math.round((g / batchG) * 100)}% блюда</span> : null}
+      <form id="weigh-form" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <label className="weigh-field">
+          {piece
+            ? <AmountInput inputRef={field} label="Штук" value={grams === '' ? '' : fmtG(g / piece)} onChange={(v) => setGrams(v === '' ? '' : fmtG(Math.round(gramsIn(v) * piece)))} unit="шт" size={44} placeholder="0" />
+            : <AmountInput inputRef={field} label="Граммы" value={grams} onChange={setGrams} unit="г" size={44} decimal placeholder="0" />}
+        </label>
+      </form>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${chips.length}, minmax(0, 1fr))`, gap: 8 }}>
+        {chips.map(([l, v]) => <button key={l} className="chip" aria-pressed={g === v} onClick={() => setGrams(fmtG(v))} style={{ height: 44, borderRadius: 22, padding: 0 }}>{l}</button>)}
       </div>
       <Tiles m={m100} k={kcalAt(eff, g)} big tenths={kcalTenths(eff)} />
       {/* own values belong to a diary entry; an ingredient always takes the product's */}
-      {it.type === 'product' && !ing ? <OwnMacros value={ov} onChange={setOv} base={it} /> : null}
-      <div className="fixed-bottom"><button className="btn big" disabled={busy || g < 1 || g > 5000 || !ovOk || batchBad} onClick={add}>{ing ? 'Добавить в блюдо' : `Добавить ${MEAL_IN[m]}`}</button></div>
+      {!ing ? <OwnMacros value={ov} onChange={setOv} base={it} /> : null}
+      {mark ? <button className="btn danger" onClick={() => { takeOut(panel, it); leave(); }}>Убрать из {MEAL_GEN[m]}</button> : null}
+      <div className="kb-cta"><button className="btn big" type="submit" form="weigh-form" disabled={busy || !ok}>{ing ? 'Добавить в блюдо' : mark ? 'Сохранить' : `Добавить ${MEAL_IN[m]}`}</button></div>
     </Screen>
   );
 }
@@ -940,7 +912,7 @@ function DishForm({ title, cancel, draft, setDraft, onAddIngredient, onSaved, ed
   const totalW = ings.reduce((a, i) => a + gOf(i), 0);
   const tot = ings.reduce<[number, number, number]>((a, i) => { const x = X3(effOf(i), gOf(i)); return [a[0] + x[0], a[1] + x[1], a[2] + x[2]]; }, [0, 0, 0]);
   const totK = ings.reduce((a, i) => a + kcalAt(effOf(i), gOf(i)), 0);
-  const valid = name.trim().length >= 2 && ings.length > 0 && ings.every((i) => gOf(i) >= 1 && gOf(i) <= 5000) && totalW <= 20000;
+  const valid = name.trim().length >= 2 && ings.length > 0 && ings.every((i) => gOf(i) >= 0 && gOf(i) <= 5000) && totalW >= 1 && totalW <= 20000;
   const save = async () => {
     if (!valid || busy) return;
     setBusy(true);
@@ -964,7 +936,7 @@ function DishForm({ title, cancel, draft, setDraft, onAddIngredient, onSaved, ed
   const saveIng = () => {
     const g = gramsIn(ig);
     const { ok, vals } = ownCheck(iov);
-    if (g < 1 || g > 5000 || !ok || edit === null) return;
+    if (g < 0.01 || g > 5000 || !ok || edit === null) return;
     patch({ ings: ings.map((x, j) => (j === edit ? { product: x.product, grams: fmtG(g), ...(vals && x.product.type === 'product' ? { own: vals } : {}) } : x)) });
     closeIng();
   };

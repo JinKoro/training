@@ -104,7 +104,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', again);
 }
 
-export function clearCache() { cache.clear(); emit(); }
+const onClear = new Set<() => void>();
+/** Runs when the account changes: what a screen remembers in memory goes with the cache. */
+export const whenCleared = (f: () => void) => { onClear.add(f); };
+export function clearCache() { cache.clear(); onClear.forEach((f) => f()); emit(); }
 
 /** Local mutable state that resets when `seed` identity changes. */
 export function useDraft<T>(seed: T | undefined, deps: unknown[]): [T | undefined, (v: T | ((p: T) => T)) => void] {

@@ -90,6 +90,45 @@ describe('dishes', () => {
     expect(r.body.field).toBe(field);
   });
 
+  it('a dish goes into a meal as its products: shares, own values, remembered amounts, replaced, removed', async () => {
+    const u = await newUser({}, TODAY);
+    const own = { protein: 30, fat: 5, carbs: 2, kcal: 180 };
+    const d = (await u.post('/dishes', { name: 'Борщ', cookedWeight: 1000, ingredients: [{ productId: prod.id, grams: 400, custom: own }, { productId: 1, grams: 2 }] })).body.dish;
+    expect(d.part).toBeNull();
+    const all = async () => (await u.get(`/diary?from=${TODAY}&to=${TODAY}`)).body.entries;
+    const send = (over: Record<string, unknown> = {}) => u.post('/diary/dish', { date: TODAY, meal: 'lunch', dishId: d.id, ingredients: [{ productId: prod.id, grams: 800 }, { productId: 1, grams: 2 }], cookedWeight: 2000, portion: 500, ...over });
+    const r = await send();
+    expect(r.status).toBe(201);
+    expect(r.body.entries.map((e: any) => [e.productId, e.dishId, e.grams, e.custom])).toEqual([[prod.id, null, 200, true], [1, null, 0.5, false]]);
+    expect(r.body.entries[0]).toMatchObject({ ...own, name: 'Курица тест', meal: 'lunch' });
+    const after = (await u.get(`/dishes/${d.id}/ingredients`)).body;
+    expect(after.dish).toMatchObject({ cookedWeight: 2000, part: true });
+    close(after.dish.protein, (240 + (await u.get('/products/1')).body.product.protein * 0.02) / 20);
+    expect(after.ingredients.map((x: any) => x.grams)).toEqual([800, 2]);
+    // all of it, one product left out this time, in place of the earlier entries
+    const r2 = await send({ ingredients: [{ productId: prod.id, grams: 300 }, { productId: 1, grams: 0 }], cookedWeight: null, portion: null, replaceIds: r.body.entries.map((e: any) => e.id) });
+    expect((await all()).map((e: any) => [e.id, e.grams])).toEqual([[r2.body.entries[0].id, 300]]);
+    expect((await u.get(`/dishes/${d.id}`)).body.dish).toMatchObject({ cookedWeight: 300, part: false });
+    // as cooked last (one tap in «Вчера»): nothing about the dish changes
+    const r3 = await u.post('/diary/dish', { date: TODAY, meal: 'dinner', dishId: d.id, portion: 150 });
+    expect(r3.body.entries.map((e: any) => e.grams)).toEqual([150]);
+    // several at once, only one's own
+    const ids = (await all()).map((e: any) => e.id);
+    expect((await b.del(`/diary?ids=${ids.join(',')}`)).status).toBe(200);
+    expect(await all()).toHaveLength(2);
+    expect((await u.del(`/diary?ids=${ids.join(',')}`)).status).toBe(200);
+    expect(await all()).toEqual([]);
+    expect((await u.del('/diary?ids=')).status).toBe(400);
+    // refused, and nothing is written
+    expect((await send({ portion: 2001 })).status).toBe(400);
+    expect((await send({ portion: 0 })).status).toBe(400);
+    expect((await send({ ingredients: [{ productId: 1, grams: 5 }] })).body.error).toBe('dish_changed');
+    expect((await send({ ingredients: [{ productId: prod.id, grams: 0 }, { productId: 1, grams: 0 }] })).status).toBe(400);
+    expect((await b.post('/diary/dish', { date: TODAY, meal: 'lunch', dishId: d.id })).status).toBe(404);
+    expect(await all()).toEqual([]);
+    expect((await u.get(`/dishes/${d.id}`)).body.dish.cookedWeight).toBe(300);
+  });
+
   it('custom on a dish ingredient (a dish, not a product) is rejected', async () => {
     const inner = (await a.post('/dishes', { name: 'Внутри', cookedWeight: 100, ingredients: [{ productId: prod.id, grams: 100 }] })).body.dish;
     const r = await a.post('/dishes', { name: 'Снаружи', cookedWeight: 100, ingredients: [{ dishId: inner.id, grams: 100, custom: { protein: 1, fat: 1, carbs: 1, kcal: 10 } }] });

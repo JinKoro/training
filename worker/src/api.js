@@ -335,6 +335,7 @@ const productOut = (r) => ({
 const dishOut = (r) => ({
   type: 'dish', id: r.id, name: r.name, protein: r.protein, fat: r.fat, carbs: r.carbs, kcal: r.kcal ?? null,
   cookedWeight: r.cooked_weight_g, icon: 'dish', portionName: null, portionG: null, meals: mealsOf(r.meals),
+  part: r.part == null ? null : !!r.part,
 });
 const entryOut = (r) => ({
   id: r.id, date: r.date, meal: r.meal, position: r.position, productId: r.product_id, dishId: r.dish_id,
@@ -387,7 +388,7 @@ async function dishFrom(env, uid, body, selfId = null) {
   // A product ingredient may carry `custom`: own kcal / macros per 100 g for this dish only (the product stays as it is).
   const ings = [];
   for (const i of raw) {
-    const grams = num(i.grams, 'ingredients', { min: 1, max: 5000 });
+    const grams = num(i.grams, 'ingredients', { min: 0, max: 5000 }); // 0: in the recipe, but not put in the last time
     if (i.dishId !== undefined && i.dishId !== null) {
       if (i.custom !== undefined && i.custom !== null) fail(400, 'invalid_custom', 'custom');
       const d = await env.DB.prepare('SELECT * FROM dishes WHERE id = ? AND user_id = ?').bind(num(i.dishId, 'ingredients', { min: 1, int: true }), uid).first();
@@ -406,6 +407,7 @@ async function dishFrom(env, uid, body, selfId = null) {
     }
   }
   if (ings.length > 120) fail(400, 'invalid_array', 'ingredients');
+  if (!ings.some((i) => i.grams > 0)) fail(400, 'invalid_number', 'ingredients');
   let tp = 0; let tf = 0; let tc = 0; let tk = 0;
   for (const i of ings) {
     const p = await env.DB.prepare(`SELECT * FROM products p WHERE p.id = ? AND ${VISIBLE}`).bind(i.productId, uid).first();
@@ -421,6 +423,59 @@ async function dishFrom(env, uid, body, selfId = null) {
 const dishIngredientRows = (env, dishId, ings) => ings.map((i, k) => env.DB.prepare(
   'INSERT INTO dish_ingredients (dish_id, position, product_id, grams, protein, fat, carbs, kcal) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
 ).bind(dishId, k, i.productId, i.grams, i.custom?.protein ?? null, i.custom?.fat ?? null, i.custom?.carbs ?? null, i.custom?.kcal ?? null));
+
+/** A product's share of a dish: whole grams from 10 g up, hundredths below, so a pinch of salt is not lost. */
+const fineGrams = (g) => (g >= 10 ? Math.round(g) : Math.round(g * 100) / 100);
+
+/**
+ * Adds a dish to a meal as separate products, each with its share of the portion.
+ * `ingredients` (the same products in the same order, with the grams put in this time) and `cookedWeight` (null = the raw
+ * sum) are remembered by the dish; without `ingredients` the dish is taken as it was cooked last. `portion` null = all of it.
+ * `replaceIds`: entries of an earlier adding that this one takes the place of.
+ */
+async function addDishEntries(env, uid, body, now) {
+  const date = day(body.date, 'date');
+  const meal = oneOf(body.meal, 'meal', MEALS);
+  const dish = await env.DB.prepare('SELECT * FROM dishes WHERE id = ? AND user_id = ?').bind(num(body.dishId, 'dishId', { min: 1, int: true }), uid).first();
+  if (!dish) fail(404, 'not_found');
+  const { results: parts } = await env.DB.prepare(`SELECT di.position AS pos, di.grams AS ing_grams, di.protein AS ing_p, di.fat AS ing_f, di.carbs AS ing_c, di.kcal AS ing_k, p.*
+    FROM dish_ingredients di JOIN products p ON p.id = di.product_id WHERE di.dish_id = ? ORDER BY di.position`).bind(dish.id).all();
+  const typed = body.ingredients != null;
+  let grams = parts.map((x) => x.ing_grams);
+  if (typed) {
+    const list = arr(body.ingredients, 'ingredients', { max: 120 });
+    if (list.length !== parts.length || list.some((x, k) => x?.productId !== parts[k].id)) fail(409, 'dish_changed', 'ingredients');
+    grams = list.map((x) => num(x.grams, 'ingredients', { min: 0, max: 5000 }));
+  }
+  const raw = grams.reduce((a, g) => a + g, 0);
+  if (!(raw >= 1 && raw <= 20000)) fail(400, 'invalid_number', 'ingredients');
+  const cooked = typed ? num(body.cookedWeight, 'cookedWeight', { min: 1, max: 20000, optional: true }) ?? raw : dish.cooked_weight_g;
+  const portion = num(body.portion, 'portion', { min: 0.01, max: 20000, optional: true });
+  if (typed && portion !== null && portion > cooked + 0.005) fail(400, 'invalid_number', 'portion');
+  const share = portion === null ? 1 : portion / cooked;
+  const values = (x) => (x.ing_p === null ? x : { protein: x.ing_p, fat: x.ing_f, carbs: x.ing_c, kcal: x.ing_k });
+  const rows = parts.map((x, k) => ({ x, v: values(x), g: fineGrams(grams[k] * share) })).filter((e) => e.g > 0);
+  if (!rows.length || rows.some((e) => e.g > 5000)) fail(400, 'invalid_number', 'portion');
+  const old = body.replaceIds == null ? [] : arr(body.replaceIds, 'replaceIds', { max: 200 }).map((x) => num(x, 'replaceIds', { min: 1, int: true }));
+
+  const stmts = [];
+  if (typed) {
+    const sum = (f) => parts.reduce((a, x, k) => a + (f(values(x)) * grams[k]) / 100, 0);
+    const per100 = [(v) => v.protein, (v) => v.fat, (v) => v.carbs, kcalOf].map((f) => (sum(f) / cooked) * 100);
+    stmts.push(env.DB.prepare('UPDATE dishes SET cooked_weight_g = ?, protein = ?, fat = ?, carbs = ?, kcal = ?, part = ? WHERE id = ? AND user_id = ?')
+      .bind(cooked, ...per100, portion === null ? 0 : 1, dish.id, uid));
+    parts.forEach((x, k) => { if (x.ing_grams !== grams[k]) stmts.push(env.DB.prepare('UPDATE dish_ingredients SET grams = ? WHERE dish_id = ? AND position = ?').bind(grams[k], dish.id, x.pos)); });
+  }
+  if (old.length) stmts.push(removeEntries(env, uid, old));
+  const first = stmts.length;
+  rows.forEach(({ x, v, g }, k) => stmts.push(env.DB.prepare(
+    `INSERT INTO diary_entries (user_id, date, meal, position, product_id, dish_id, grams, portions, name, icon, protein, fat, carbs, kcal, portion_name, portion_g, created_at, custom)
+     VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(position), -1) + 1 FROM diary_entries WHERE user_id = ?1 AND date = ?2 AND meal = ?3), ?4, NULL, ?5, NULL, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) RETURNING *`,
+  ).bind(uid, date, meal, x.id, g, fullName(x), FOOD_ICONS.includes(x.icon) ? x.icon : 'dish', v.protein, v.fat, v.carbs, v.kcal ?? null, x.portion_name, x.portion_g, now + k, x.ing_p === null ? 0 : 1)));
+  const done = await env.DB.batch(stmts);
+  return done.slice(first).map((r) => entryOut(r.results[0]));
+}
+const removeEntries = (env, uid, ids) => env.DB.prepare('DELETE FROM diary_entries WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))').bind(uid, JSON.stringify(ids));
 
 async function itemFor(env, userId, type, id) {
   if (type === 'product') {
@@ -1299,7 +1354,7 @@ async function route(request, env, path) {
       const meal = oneOf(body.meal, 'meal', MEALS);
       const type = oneOf(body.itemType, 'itemType', ['product', 'dish']);
       const item = await itemFor(env, uid, type, num(body.itemId, 'itemId', { min: 1, int: true }));
-      const grams = num(body.grams, 'grams', { min: 1, max: 5000 });
+      const grams = num(body.grams, 'grams', { min: 0.01, max: 5000 });
       const portions = num(body.portions, 'portions', { min: 0, max: 100, optional: true });
       // Own kcal / macros per 100 g for this entry only (a product's label can be wrong); the product itself stays as it is.
       let m = { protein: item.protein, fat: item.fat, carbs: item.carbs, kcal: item.kcal };
@@ -1319,6 +1374,14 @@ async function route(request, env, path) {
         item.portionName, item.portionG, now, custom ? 1 : 0,
       ).first();
       return ok({ entry: entryOut(r) }, 201);
+    }
+    if (seg[1] === 'dish' && method === 'POST') return ok({ entries: await addDishEntries(env, uid, await readJson(request), now) }, 201);
+    // Several entries at once (a dish added by mistake): DELETE /diary?ids=1,2,3
+    if (seg.length === 1 && method === 'DELETE') {
+      const ids = arr((new URL(request.url).searchParams.get('ids') ?? '').split(',').filter(Boolean), 'ids', { max: 200 }).map((x) => num(x, 'ids', { min: 1, int: true }));
+      if (!ids.length) fail(400, 'invalid_array', 'ids');
+      await removeEntries(env, uid, ids).run();
+      return ok();
     }
     if (seg[1] === 'copy' && method === 'POST') {
       const body = await readJson(request);
@@ -1361,7 +1424,7 @@ async function route(request, env, path) {
     if (!entry) fail(404, 'not_found');
     if (method === 'PATCH') {
       const body = await readJson(request);
-      const grams = num(body.grams ?? entry.grams, 'grams', { min: 1, max: 5000 });
+      const grams = num(body.grams ?? entry.grams, 'grams', { min: 0.01, max: 5000 });
       const meal = oneOf(body.meal ?? entry.meal, 'meal', MEALS);
       let portions = body.portions === undefined ? entry.portions : num(body.portions, 'portions', { min: 0, max: 100, optional: true });
       if (portions && entry.portion_g && Math.abs(portions * entry.portion_g - grams) > 0.01) portions = null;

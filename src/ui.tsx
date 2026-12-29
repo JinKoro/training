@@ -125,21 +125,32 @@ export function Screen({ children, className = '', title, actions }: { children:
 }
 
 let toastTimer: number | undefined;
-/** How long a toast stays; quick-add checkmarks last the same. */
-export const TOAST_MS = 2400;
-export function toast(text: string) {
+/** How long a toast stays. */
+const TOAST_MS = 2400;
+const UNDO_MS = 5000;
+/** `action`: a button in the toast («Вернуть»); such a toast stays longer. */
+export function toast(text: string, action?: { label: string; run: () => void }) {
   document.querySelector('.toast')?.remove();
   const el = document.createElement('div');
   el.className = 'toast';
   el.setAttribute('role', 'status');
   el.textContent = text;
+  if (action) {
+    el.classList.add('has-act');
+    el.textContent = '';
+    const t = document.createElement('span'); t.className = 'ell'; t.textContent = text;
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = action.label;
+    b.onclick = () => { el.remove(); action.run(); };
+    el.append(t, b);
+  }
   document.body.appendChild(el);
   window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => el.remove(), TOAST_MS);
+  toastTimer = window.setTimeout(() => el.remove(), action ? UNDO_MS : TOAST_MS);
 }
 
 export const errText = (e: unknown) => {
   const code = (e as { code?: string })?.code;
+  if (code === 'dish_changed') return 'Состав блюда изменился, откройте его ещё раз';
   if (code === 'network') return 'Нет связи с сервером';
   return 'Не получилось сохранить';
 };
@@ -149,18 +160,18 @@ export const errText = (e: unknown) => {
  * sizes the grid cell the input sits in, so nothing is clipped and there is no empty space on any device.
  */
 /** Keeps what may be typed: up to 4 digits, and with `decimal` a comma (a dot becomes one) and up to 2 digits after it. */
-export const amountText = (v: string, decimal?: boolean) => {
-  if (!decimal) return v.replace(/\D/g, '').slice(0, 4);
+export const amountText = (v: string, decimal?: boolean, digits = 4) => {
+  if (!decimal) return v.replace(/\D/g, '').slice(0, digits);
   const [int, ...rest] = v.replace(/\./g, ',').replace(/[^\d,]/g, '').split(',');
-  return rest.length ? `${int.slice(0, 4)},${rest.join('').slice(0, 2)}` : int.slice(0, 4);
+  return rest.length ? `${int.slice(0, digits)},${rest.join('').slice(0, 2)}` : int.slice(0, digits);
 };
-export function AmountInput({ value, onChange, unit, size, label, decimal, placeholder }: { value: string; onChange: (v: string) => void; unit: string; size: number; label: string; decimal?: boolean; placeholder?: string }) {
+export function AmountInput({ value, onChange, unit, size, label, decimal, placeholder, inputRef }: { inputRef?: React.Ref<HTMLInputElement>; value: string; onChange: (v: string) => void; unit: string; size: number; label: string; decimal?: boolean; placeholder?: string }) {
   const font: React.CSSProperties = { fontFamily: 'var(--display)', fontWeight: 800, fontSize: size, lineHeight: 1.1, letterSpacing: 0 };
   return (
     <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: Math.round(size * 0.18) }}>
       <span style={{ display: 'inline-grid' }}>
         <span aria-hidden="true" style={{ ...font, gridArea: '1 / 1', visibility: 'hidden', whiteSpace: 'pre', padding: '0 1px' }}>{value || '0'}</span>
-        <input className="amount" placeholder={placeholder} aria-label={label} inputMode={decimal ? 'decimal' : 'numeric'} size={1} value={value} onChange={(e) => onChange(amountText(e.target.value, decimal))}
+        <input ref={inputRef} className="amount" placeholder={placeholder} aria-label={label} inputMode={decimal ? 'decimal' : 'numeric'} size={1} value={value} onChange={(e) => onChange(amountText(e.target.value, decimal))}
           style={{ ...font, gridArea: '1 / 1', width: '100%', minWidth: 0, padding: 0, margin: 0, border: 0, background: 'none', outline: 'none', color: 'var(--ink)', textAlign: 'center' }} />
       </span>
       <b style={{ ...font, fontSize: Math.round(size * 0.55) }}>{unit}</b>

@@ -23,14 +23,12 @@ test.describe('Food diary', () => {
     await expect(page.getByRole('heading', { name: 'Гречка варёная' })).toBeVisible();
     // the weight starts empty: nothing is added until it is typed or picked
     await expect(page.getByLabel('Граммы')).toHaveValue('');
+    await expect(page.getByLabel('Граммы')).toBeFocused(); // ready to type at once
     await expect(page.getByLabel('Граммы')).toHaveAttribute('placeholder', '0');
     await expect(page.getByRole('button', { name: 'Добавить в завтрак' })).toBeDisabled();
     await page.getByRole('button', { name: '150 г' }).click();
     await expect(page.getByLabel('Граммы')).toHaveValue('150');
     await expect(page.locator('.num', { hasText: fmt(BUCK.k * 1.5) }).first()).toBeVisible();
-    await page.getByRole('button', { name: 'Больше' }).click();
-    await expect(page.getByLabel('Граммы')).toHaveValue('200');
-    await page.getByRole('button', { name: 'Меньше' }).click();
     await page.getByLabel('Граммы').fill('0');
     await expect(page.getByRole('button', { name: 'Добавить в завтрак' })).toBeDisabled();
     await page.getByLabel('Граммы').fill('150');
@@ -182,7 +180,7 @@ test.describe('Food diary', () => {
     await open(page, `food/${D}/add/lunch`);
     await search(page).fill('гречка вар');
     await page.getByRole('link', { name: /Гречка варёная/ }).first().click();
-    await expect(page.getByText('Общая библиотека')).toBeVisible();
+    await expect(page.getByText('109 ккал на 100 г')).toBeVisible();
     // no «⋯»: only the user's own product can be changed or deleted
     await expect(page.getByRole('button', { name: 'Меню', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Свои ккал и БЖУ' }).click();
@@ -276,28 +274,26 @@ test.describe('Food diary', () => {
 
     await done.click();
     await expect(page.getByRole('heading', { name: 'Гречка с курицей' })).toBeVisible();
-    await expect(page.getByText('своё блюдо', { exact: true })).toBeVisible();
     const { dishes } = await call(user.token, 'GET', '/dishes');
-    expect(dishes[0]).toMatchObject({ name: 'Гречка с курицей', cookedWeight: 310 });
-    const batch = page.getByLabel('Сколько получилось готового, г');
-    await expect(batch).toHaveValue('310');
-    await expect(page.getByRole('region', { name: 'Блюдо целиком' })).toContainText('Сырые продукты310 г');
-    await expect(page.locator('#dish-batch-hint')).toContainText('Не взвешивали — считаем по сырому весу');
-    await expect(page.getByText('Приёмы пищи')).toHaveCount(0);
-    // cooked: 310 g raw came out as 248 g
-    await batch.fill('248');
-    await expect(page.locator('#dish-batch-hint')).toContainText('Было 310 г — запомним 248 г');
-    await page.getByRole('button', { name: 'всё блюдо' }).click();
-    await expect(page.getByLabel('Граммы')).toHaveValue('248');
-    await expect(page.locator('#dish-share')).toHaveText('248 г из 248 г — 100% блюда');
-    await page.getByRole('button', { name: '100 г' }).click();
-    const k100b = kOf(190, 120) / 248 * 100;
-    await expect(page.getByText(String(Math.round(k100b * 10) / 10).replace('.', ','), { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Добавить в ужин' }).click();
+    expect(dishes[0]).toMatchObject({ name: 'Гречка с курицей', cookedWeight: 310, part: null });
+    // cooked: 310 g raw came out as 248 g, half of it eaten; it goes into the meal as its products
+    await page.getByRole('button', { name: 'Съем часть' }).click();
+    const cooked = page.getByLabel('Вес готового, г');
+    await expect(cooked).toHaveAttribute('placeholder', '310');
+    await cooked.fill('248');
+    const addDish = page.getByRole('button', { name: 'Добавить в ужин' });
+    await expect(addDish).toBeDisabled();
+    await page.getByLabel('Моя порция, г').fill('300');
+    await expect(page.getByText('Порция больше веса готового')).toBeVisible();
+    await expect(addDish).toBeDisabled();
+    await page.getByLabel('Моя порция, г').fill('124');
+    await addDish.click();
+    await expect(toast(page)).toContainText('Гречка с курицей — в ужин');
     await page.getByRole('button', { name: /Готово, добавлено/ }).click();
-    await expect(entryRow(page, 'Гречка с курицей')).toContainText('своё блюдо');
-    await expect(entryRow(page, 'Гречка с курицей')).toContainText(fmt(k100b));
-    expect((await call(user.token, 'GET', '/dishes')).dishes[0]).toMatchObject({ cookedWeight: 248 });
+    await expect(entryRow(page, 'Гречка с курицей')).toHaveCount(0);
+    await expect(meal(page, 'Ужин').locator('button.row', { hasText: 'Гречка варёная' })).toContainText('95 г');
+    await expect(meal(page, 'Ужин').locator('button.row', { hasText: '60 г' })).toContainText('Куриная грудка');
+    expect((await call(user.token, 'GET', '/dishes')).dishes[0]).toMatchObject({ cookedWeight: 248, part: true });
 
     // a dish from what was eaten at breakfast
     await addEntry(user.token, D, 'breakfast', 'Гречка варёная', 150);
@@ -487,7 +483,7 @@ test.describe('Food diary', () => {
     await expect(page.getByText(`180 г · ${fmt((23 * 4 + 1.5 * 9) * 1.8)} ккал`)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Добавить Куриная грудка' })).toHaveText('+'); // the same bold «+» as the library
     await page.getByRole('button', { name: 'Добавить Куриная грудка' }).click();
-    await expect(page.getByRole('button', { name: 'Куриная грудка добавлен' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Убрать: Куриная грудка' })).toBeVisible();
     await page.getByRole('button', { name: 'Готово, добавлено: 1' }).click();
     await expect(meal(page, 'Ужин')).toContainText('Куриная грудка');
     await expect(meal(page, 'Ужин')).toContainText('180 г');
@@ -616,5 +612,91 @@ test.describe('Food diary', () => {
     await page.getByRole('button', { name: '100 г' }).click();
     await page.getByRole('button', { name: 'Добавить в перекус' }).click();
     await expect(page).toHaveURL(new RegExp(`#/food/${D}/add/snack$`), { timeout: 3000 });
+  });
+
+  test('an added food keeps its check: tap takes it out, «Вернуть» puts it back, the row opens its weight', async ({ authed: page, user }) => {
+    await addEntry(user.token, addDays(D, -1), 'lunch', 'Куриная грудка', 180);
+    const list = async () => (await call(user.token, 'GET', `/diary?from=${D}&to=${D}`)).entries.map((e: { grams: number }) => e.grams);
+    await open(page, `food/${D}/add/lunch`);
+    await page.getByRole('button', { name: 'Добавить Куриная грудка' }).click();
+    const check = page.getByRole('button', { name: 'Убрать: Куриная грудка' });
+    await expect(check).toBeVisible();
+    await expect(page.getByText(/^Добавлено 180 г · /)).toBeVisible();
+    await expect.poll(list).toEqual([180]);
+    await page.waitForTimeout(2600); // longer than the toast: the check stays
+    await expect(check).toBeVisible();
+    await check.click();
+    await expect(toast(page)).toContainText('Убрано: Куриная грудка');
+    await expect(page.getByRole('link', { name: '‹ Еда' })).toBeVisible();
+    await expect.poll(list).toEqual([]);
+    await toast(page).getByRole('button', { name: 'Вернуть' }).click();
+    await expect(check).toBeVisible();
+    await expect.poll(list).toEqual([180]);
+    // the row opens the same entry, not a second one
+    await page.getByRole('link', { name: /Куриная грудка/ }).click();
+    await expect(page.getByLabel('Граммы')).toHaveValue('180');
+    await page.getByLabel('Граммы').fill('62,25');
+    await page.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByText(/^Добавлено 62,25 г · /)).toBeVisible();
+    await expect.poll(list).toEqual([62.25]);
+    // kept after a visit to the day; deleted there, the check goes too
+    await page.getByRole('button', { name: 'Готово, добавлено: 1' }).click();
+    await meal(page, 'Обед').getByRole('link', { name: 'Добавить' }).click();
+    await expect(check).toBeVisible();
+    await page.getByRole('button', { name: 'Готово, добавлено: 1' }).click();
+    await entryRow(page, 'Куриная грудка').click();
+    await sheet(page, 'Куриная грудка').getByRole('button', { name: 'Удалить из дневника' }).click();
+    await expect(entryRow(page, 'Куриная грудка')).toHaveCount(0);
+    await meal(page, 'Обед').getByRole('link', { name: 'Добавить' }).click();
+    await expect(page.getByRole('button', { name: 'Добавить Куриная грудка' })).toBeVisible();
+  });
+
+  test('a dish cooked with other amounts: products in the meal, remembered, saved again without doubling, undone at once', async ({ authed: page, user }) => {
+    const of = async (q: string) => (await call(user.token, 'GET', `/products?q=${encodeURIComponent(q)}`)).products.find((p: { name: string }) => p.name === q).id;
+    const { dish } = await call(user.token, 'POST', '/dishes', { name: 'Плов с курицей', cookedWeight: 500, ingredients: [{ productId: await of('Гречка варёная'), grams: 300 }, { productId: await of('Куриная грудка'), grams: 100 }] });
+    const list = async () => (await call(user.token, 'GET', `/diary?from=${D}&to=${D}`)).entries.map((e: { name: string; grams: number; dishId: number | null }) => [e.name, e.grams, e.dishId]);
+    await open(page, `food/${D}/add/lunch`);
+    await page.getByRole('tab', { name: 'Блюда' }).click();
+    await page.getByRole('link', { name: /Плов с курицей/ }).first().click();
+    // a cooked weight unlike the raw sum: a part of a pot
+    await expect(page.getByRole('button', { name: 'Съем часть' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('Вес готового, г')).toHaveValue('500');
+    const buck = page.getByLabel('Гречка варёная, граммы');
+    await buck.fill('200,5');
+    await expect(page.getByRole('region', { name: 'Состав' })).toContainText(`${fmt(BUCK.k * 2.005)} ккал`);
+    await expect(page.getByLabel('Вес готового, г')).toHaveValue(''); // another pot
+    await page.getByRole('button', { name: 'Съем всё' }).click();
+    await page.getByRole('button', { name: 'Добавить в обед' }).click();
+    await expect.poll(list).toEqual([['Гречка варёная', 201, null], ['Куриная грудка', 100, null]]);
+    // changed: the earlier products are replaced
+    await page.getByRole('link', { name: /Плов с курицей/ }).first().click();
+    await expect(buck).toHaveValue('200,5');
+    await page.getByLabel('Куриная грудка, граммы').fill('1,25');
+    await page.getByRole('button', { name: 'Сохранить' }).click();
+    await expect.poll(list).toEqual([['Гречка варёная', 201, null], ['Куриная грудка', 1.25, null]]);
+    expect((await call(user.token, 'GET', `/dishes/${dish.id}/ingredients`)).ingredients.map((x: { grams: number }) => x.grams)).toEqual([200.5, 1.25]);
+    // the check takes the whole dish out; adding it can be cancelled from the toast
+    await page.getByRole('button', { name: 'Убрать: Плов с курицей' }).click();
+    await expect.poll(list).toEqual([]);
+    await page.getByRole('link', { name: /Плов с курицей/ }).first().click();
+    await page.getByRole('button', { name: 'Добавить в обед' }).click();
+    await toast(page).getByRole('button', { name: 'Отменить' }).click();
+    await expect(page.getByRole('button', { name: 'Убрать: Плов с курицей' })).toHaveCount(0);
+    await page.waitForTimeout(800);
+    await expect.poll(list).toEqual([]);
+  });
+
+  test('the add button stays right above the keyboard (a short screen) on the weight screen', async ({ authed: page, user }) => {
+    const { products } = await call(user.token, 'GET', `/products?q=${encodeURIComponent('Гречка варёная')}`);
+    await page.setViewportSize({ width: 390, height: 460 });
+    await open(page, `food/${D}/item/product/${products[0].id}/lunch`);
+    await page.getByLabel('Граммы').fill('150');
+    const b = (await page.getByRole('button', { name: 'Добавить в обед' }).boundingBox())!;
+    expect(b.y + b.height).toBeLessThanOrEqual(460);
+    expect(b.y + b.height).toBeGreaterThan(420);
+    const f = (await page.locator('.weigh-field').boundingBox())!;
+    expect(f.y + f.height).toBeLessThan(b.y);
+    await page.getByLabel('Граммы').press('Enter');
+    await expect(page).toHaveURL(new RegExp(`#/food/${D}/add/lunch`));
   });
 });
