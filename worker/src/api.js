@@ -433,9 +433,7 @@ const fineGrams = (g) => (g >= 10 ? Math.round(g) : Math.round(g * 100) / 100);
  * sum) are remembered by the dish; without `ingredients` the dish is taken as it was cooked last. `portion` null = all of it.
  * `replaceIds`: entries of an earlier adding that this one takes the place of.
  */
-async function addDishEntries(env, uid, body, now) {
-  const date = day(body.date, 'date');
-  const meal = oneOf(body.meal, 'meal', MEALS);
+async function dishStatements(env, uid, date, meal, body, now) {
   const dish = await env.DB.prepare('SELECT * FROM dishes WHERE id = ? AND user_id = ?').bind(num(body.dishId, 'dishId', { min: 1, int: true }), uid).first();
   if (!dish) fail(404, 'not_found');
   const { results: parts } = await env.DB.prepare(`SELECT di.position AS pos, di.grams AS ing_grams, di.protein AS ing_p, di.fat AS ing_f, di.carbs AS ing_c, di.kcal AS ing_k, p.*
@@ -467,13 +465,27 @@ async function addDishEntries(env, uid, body, now) {
     parts.forEach((x, k) => { if (x.ing_grams !== grams[k]) stmts.push(env.DB.prepare('UPDATE dish_ingredients SET grams = ? WHERE dish_id = ? AND position = ?').bind(grams[k], dish.id, x.pos)); });
   }
   if (old.length) stmts.push(removeEntries(env, uid, old));
-  const first = stmts.length;
   rows.forEach(({ x, v, g }, k) => stmts.push(env.DB.prepare(
     `INSERT INTO diary_entries (user_id, date, meal, position, product_id, dish_id, grams, portions, name, icon, protein, fat, carbs, kcal, portion_name, portion_g, created_at, custom)
      VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(position), -1) + 1 FROM diary_entries WHERE user_id = ?1 AND date = ?2 AND meal = ?3), ?4, NULL, ?5, NULL, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) RETURNING *`,
   ).bind(uid, date, meal, x.id, g, fullName(x), FOOD_ICONS.includes(x.icon) ? x.icon : 'dish', v.protein, v.fat, v.carbs, v.kcal ?? null, x.portion_name, x.portion_g, now + k, x.ing_p === null ? 0 : 1)));
+  return stmts;
+}
+/** Runs the writes at once (all or nothing) and returns the new entries. */
+async function runEntries(env, stmts) {
   const done = await env.DB.batch(stmts);
-  return done.slice(first).map((r) => entryOut(r.results[0]));
+  return done.flatMap((r) => r.results ?? []).map(entryOut);
+}
+/** One product into a meal. `custom`: own kcal / macros per 100 g for this entry only; the product itself stays as it is. */
+async function productStatement(env, uid, date, meal, body, now) {
+  const item = await itemFor(env, uid, 'product', num(body.itemId, 'itemId', { min: 1, int: true }));
+  const grams = num(body.grams, 'grams', { min: 0.01, max: 5000 });
+  const portions = num(body.portions, 'portions', { min: 0, max: 100, optional: true });
+  const m = body.custom != null ? customIn(body.custom) : item;
+  return env.DB.prepare(
+    `INSERT INTO diary_entries (user_id, date, meal, position, product_id, dish_id, grams, portions, name, icon, protein, fat, carbs, kcal, portion_name, portion_g, created_at, custom)
+     VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(position), -1) + 1 FROM diary_entries WHERE user_id = ?1 AND date = ?2 AND meal = ?3), ?4, NULL, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) RETURNING *`,
+  ).bind(uid, date, meal, item.id, grams, portions, item.name, FOOD_ICONS.includes(item.icon) ? item.icon : 'dish', m.protein, m.fat, m.carbs, m.kcal ?? null, item.portionName, item.portionG, now, body.custom != null ? 1 : 0);
 }
 const removeEntries = (env, uid, ids) => env.DB.prepare('DELETE FROM diary_entries WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))').bind(uid, JSON.stringify(ids));
 
@@ -1375,7 +1387,25 @@ async function route(request, env, path) {
       ).first();
       return ok({ entry: entryOut(r) }, 201);
     }
-    if (seg[1] === 'dish' && method === 'POST') return ok({ entries: await addDishEntries(env, uid, await readJson(request), now) }, 201);
+    if (seg[1] === 'dish' && method === 'POST') {
+      const body = await readJson(request);
+      return ok({ entries: await runEntries(env, await dishStatements(env, uid, day(body.date, 'date'), oneOf(body.meal, 'meal', MEALS), body, now)) }, 201);
+    }
+    // Everything picked for a meal at once: products and dishes (as their products), all or nothing.
+    if (seg[1] === 'batch' && method === 'POST') {
+      const body = await readJson(request);
+      const date = day(body.date, 'date');
+      const meal = oneOf(body.meal, 'meal', MEALS);
+      const items = arr(body.items, 'items', { max: 100 });
+      if (!items.length) fail(400, 'invalid_array', 'items');
+      const stmts = [];
+      for (const [k, x] of items.entries()) {
+        const at = now + k * 200; // later picks are newer, also after a dish of many products
+        if (oneOf(x?.type, 'items', ['product', 'dish']) === 'dish') stmts.push(...await dishStatements(env, uid, date, meal, x, at));
+        else stmts.push(await productStatement(env, uid, date, meal, x, at));
+      }
+      return ok({ entries: await runEntries(env, stmts) }, 201);
+    }
     // Several entries at once (a dish added by mistake): DELETE /diary?ids=1,2,3
     if (seg.length === 1 && method === 'DELETE') {
       const ids = arr((new URL(request.url).searchParams.get('ids') ?? '').split(',').filter(Boolean), 'ids', { max: 200 }).map((x) => num(x, 'ids', { min: 1, int: true }));

@@ -5,7 +5,7 @@ import { api, ApiError } from '../lib/api';
 import { MEALS, MEAL_IN, MEAL_RU, fmt, fmtG, gramsIn, fmtKcal, isPer100, kcal, kcal100, kcalAt, kcalTenths, macroLine, macrosFit, sumKcal } from '../lib/calc';
 import { addDays, dayMonth, diffDays, isDayStr, today } from '../lib/dates';
 import { getCamera, parkCamera } from '../lib/camera';
-import { addFood, changeFood, foodKey, markCount, markOf, mealKey, removeFood, resetMarks, useMarks, type Mark } from '../lib/added';
+import { foodKey, mealKey, pickCount, pickOf, savePicks, setPick, usePicks } from '../lib/picks';
 import { holdKeyboard, takeKeyboard } from '../lib/keyboard';
 import { invalidate, seed, useQuery, forget } from '../lib/query';
 import { go, onBackClick, replace } from '../lib/router';
@@ -60,23 +60,24 @@ const PLUS: React.CSSProperties = { width: 36, height: 36, borderRadius: 18, bor
 
 const CHECK_ICON = 'M5 12.5l4.5 4.5L19 7.5';
 
-/** Takes an added food out of the meal, with «Вернуть» for a while. */
-function takeOut(panel: string, it: Pick<FoodItem, 'type' | 'id' | 'name'>, mark?: Mark) {
-  const back = removeFood(panel, foodKey(it), (e) => toast(errText(e)), mark);
-  toast(`Убрано: ${it.name}`, { label: 'Вернуть', run: back });
+/** Takes a food out of the picked ones, with «Вернуть» for a while. */
+function takeOut(panel: string, it: Pick<FoodItem, 'type' | 'id' | 'name'>) {
+  const was = pickOf(panel, foodKey(it));
+  setPick(panel, foodKey(it), undefined);
+  toast(`Убрано: ${it.name}`, { label: 'Вернуть', run: () => setPick(panel, foodKey(it), was) });
 }
 
 /**
  * A food row. Tapping it, or its "+", opens the weight/amount screen. Rows that pass onAdd (Recent, Yesterday)
- * add right away. A food added to this meal (`panel`) keeps a green check instead of the "+": a tap on it takes it out.
+ * pick it with last time's weight. A food picked for this meal (`panel`) keeps a green check instead of the "+": a tap on it takes it out.
  */
 function ItemRow({ it, href, sub, onAdd, panel, onOpen, onPick }: {
   it: FoodItem; href: string; sub?: string; onAdd?: () => void; panel?: string; onOpen?: () => void;
   /** Instead of following `href` (picking a dish ingredient stays on the dish screen). */
   onPick?: () => void;
 }) {
-  useMarks();
-  const mark = panel ? markOf(panel, foodKey(it)) : undefined;
+  usePicks();
+  const mark = panel ? pickOf(panel, foodKey(it)) : undefined;
   const done = !!mark;
   const ease = 'cubic-bezier(.34,1.3,.5,1)'; // soft overshoot
   const glyph = (child: React.ReactNode, on: boolean) => (
@@ -88,7 +89,7 @@ function ItemRow({ it, href, sub, onAdd, panel, onOpen, onPick }: {
     <>
       <FoodArt kind={it.icon} size={44} />
       <div className="grow" style={{ minWidth: 0 }}><b>{it.name}</b>
-        {mark ? <div className="sub ell" style={{ color: 'var(--goodT)' }}>Добавлено {gramsText(it, mark.grams)} · {fmt(mark.kcal)} ккал</div>
+        {mark ? <div className="sub ell" style={{ color: 'var(--goodT)' }}>Выбрано {gramsText(it, mark.grams)} · {fmt(mark.kcal)} ккал</div>
           : <div className="sub ell">{sub ?? subtitle(it)}</div>}
       </div>
     </>
@@ -116,25 +117,13 @@ function ItemRow({ it, href, sub, onAdd, panel, onOpen, onPick }: {
 /** The whole 44 px around the round button takes the tap. */
 const HIT: React.CSSProperties = { width: 44, height: 44, marginRight: -4, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' };
 
-/**
- * «Недавние» come newest first, so an added food would jump to the top under the finger. The order seen first stays
- * for the whole visit (also after the weight screen); foods that were not there go to the end.
- */
-const recentOrder = new Map<string, string[]>();
-function keepOrder(key: string, items: FoodItem[]) {
-  const order = recentOrder.get(key) ?? [];
-  for (const it of items) if (!order.includes(foodKey(it))) order.push(foodKey(it));
-  recentOrder.set(key, order);
-  return [...items].sort((a, b) => order.indexOf(foodKey(a)) - order.indexOf(foodKey(b)));
-}
+/** The food day calls this: a new visit to the add panel starts with an empty search. */
+export function resetAdded() { for (const [k, v] of panelState) panelState.set(k, { ...v, q: '' }); }
 
-/** The food day calls this: a new visit to the add panel starts with an empty search and nothing checked. */
-export function resetAdded() { resetMarks(); recentOrder.clear(); for (const [k, v] of panelState) panelState.set(k, { ...v, q: '' }); }
-
-/** The body of POST /diary for a product: whole pieces are kept as pieces. */
-const productBody = (date: string, meal: Meal, it: FoodItem, g: number) => {
+/** A product with its weight: whole pieces are kept as pieces. */
+const productPick = (it: FoodItem, g: number) => {
   const pcs = it.portionG ? g / it.portionG : 0;
-  return { date, meal, itemType: 'product', itemId: it.id, grams: g, portions: pcs > 0.5 && Math.abs(pcs - Math.round(pcs)) < 1e-6 ? Math.round(pcs) : null };
+  return { type: 'product' as const, itemId: it.id, grams: g, portions: pcs > 0.5 && Math.abs(pcs - Math.round(pcs)) < 1e-6 ? Math.round(pcs) : null };
 };
 
 /** Set when the weight screen is opened from the add panel, so adding there goes back to the same list/search. */
@@ -198,19 +187,10 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
   const tabs = ing ? TABS.filter(([k]) => k !== 'dishes') : TABS;
   const itemHref = (it: FoodItem) => `#/food/${d}/item/${it.type}/${it.id}/${m}`;
   const panel = ing ? undefined : mealKey(d, m);
-  const pickOf = (it: FoodItem) => (ing ? () => ing.onPick(it) : undefined);
-  // The check shows at once, the request goes in the background (an error takes the check back and shows a toast).
+  const onPickOf = (it: FoodItem) => (ing ? () => ing.onPick(it) : undefined);
   const quick = (it: FoodItem, g: number) => () => {
     if (ing) { ing.onAdd(it, g); return; }
-    const p = mealKey(d, m);
-    const say = (e: unknown) => toast(errText(e));
-    if (it.type === 'dish') {
-      const added = addFood(p, foodKey(it), { grams: g, kcal: kcalAt(it, g), path: '/diary/dish', body: { date: d, meal: m, dishId: it.id, portion: g } }, say);
-      toast(`${it.name} — ${MEAL_IN[m]}`, { label: 'Отменить', run: () => takeOut(p, it, added) });
-      return;
-    }
-    addFood(p, foodKey(it), { grams: g, kcal: kcalAt(it, g), path: '/diary', body: productBody(d, m, it, g) }, say);
-    toast(`${it.name} — ${MEAL_IN[m]}`);
+    setPick(mealKey(d, m), foodKey(it), { grams: g, kcal: kcalAt(it, g), item: it.type === 'dish' ? { type: 'dish', dishId: it.id, portion: g } : productPick(it, g) });
   };
   const newProduct = `#/food/${d}/new-product/${m}/${encodeURIComponent(s ? `name:${s}` : '-')}`;
 
@@ -229,7 +209,7 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
       .sort((a, b) => a.t - b.t || a.r - b.r || a.k - b.k || a.i - b.i).map((x) => x.it);
     body = !found ? wait(hits, 4) : (
       <div className="col" style={{ gap: 4 }}>
-        {found.map((it) => <ItemRow key={`${it.type}${it.id}`} it={it} href={itemHref(it)} onPick={pickOf(it)} panel={panel} onOpen={remember} sub={`${subtitle(it)}${it.type !== 'product' ? '' : it.createdBy === me.user.id ? ' · мой продукт' : it.base === false ? ' · добавлен пользователем' : ''}`} />)}
+        {found.map((it) => <ItemRow key={`${it.type}${it.id}`} it={it} href={itemHref(it)} onPick={onPickOf(it)} panel={panel} onOpen={remember} sub={`${subtitle(it)}${it.type !== 'product' ? '' : it.createdBy === me.user.id ? ' · мой продукт' : it.base === false ? ' · добавлен пользователем' : ''}`} />)}
         {!found.length ? <span className="muted" style={{ padding: '12px 0' }}>Ничего не нашлось</span> : null}
         {!ing ? <a className="btn ghost" href={newProduct} style={{ height: 48, borderRadius: 18, fontSize: 15, marginTop: 8 }}>+ Добавить продукт</a> : null}
       </div>
@@ -253,10 +233,10 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
       </div>
     );
   } else if (curTab === 'recent') {
-    const items = recent.data && keepOrder(key, recent.data.items).filter((it) => !ing || it.type === 'product');
+    const items = recent.data?.items.filter((it) => !ing || it.type === 'product');
     body = !items ? wait(recent, 4) : items.length ? (
       <div className="col" style={{ gap: 4 }}>
-        {items.map((it) => <ItemRow key={`${it.type}${it.id}`} it={it} href={itemHref(it)} onPick={pickOf(it)} sub={`${WHEN(it.lastDate!, d)} · ${gramsText(it, it.lastGrams!)} · ${fmt(kcalAt(it, it.lastGrams!))} ккал`} onAdd={quick(it, it.lastGrams!)} panel={panel} />)}
+        {items.map((it) => <ItemRow key={`${it.type}${it.id}`} it={it} href={itemHref(it)} onPick={onPickOf(it)} sub={`${WHEN(it.lastDate!, d)} · ${gramsText(it, it.lastGrams!)} · ${fmt(kcalAt(it, it.lastGrams!))} ккал`} onAdd={quick(it, it.lastGrams!)} panel={panel} />)}
       </div>
     ) : <div className="empty">За последние 3 дня {MEAL_GEN_PL[m]} не было</div>;
   } else if (curTab === 'yesterday') {
@@ -274,7 +254,7 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
               {list.map((e) => {
                 const it = entryItem(e);
                 const sub = `${gramsText({ ...(it ?? { portionName: e.portionName, portionG: e.portionG }) } as FoodItem, e.grams)} · ${fmt(kcalAt(e, e.grams))} ккал`;
-                return it ? <ItemRow key={e.id} it={it} href={itemHref(it)} onPick={pickOf(it)} sub={sub} onAdd={quick(it, e.grams)} panel={panel} /> : null;
+                return it ? <ItemRow key={e.id} it={it} href={itemHref(it)} onPick={onPickOf(it)} sub={sub} onAdd={quick(it, e.grams)} panel={panel} /> : null;
               })}
             </div>
           );
@@ -286,7 +266,7 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
     const toSearch = () => { searchRef.current?.querySelector('input')?.focus(); searchRef.current?.scrollIntoView({ block: 'center' }); };
     body = !own ? wait(mine, 3) : (
       <div className="col" style={{ gap: 4 }}>
-        {own.map((it) => <ItemRow key={it.id} it={it} href={itemHref(it)} onPick={pickOf(it)} panel={panel} />)}
+        {own.map((it) => <ItemRow key={it.id} it={it} href={itemHref(it)} onPick={onPickOf(it)} panel={panel} />)}
         <div className="card col" style={{ marginTop: own.length ? 10 : 4, gap: 6, alignItems: 'flex-start' }}>
           <b style={{ fontWeight: 700 }}>{own.length ? 'Остальные продукты, в том числе добавленные другими, ищите через поиск.' : 'Здесь будут продукты, которые вы добавите сами. Остальные ищите через поиск.'}</b>
           <button className="btn sec" style={{ height: 48, borderRadius: 18, fontSize: 15, alignSelf: 'stretch' }} onClick={toSearch}>Найти в поиске</button>
@@ -334,15 +314,23 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
   );
 }
 
-/** "‹ Еда" until something is added; then a check with the count of added foods that returns to the day. */
-function BackOrDone({ date, meal }: { date: string; meal: Meal }) {
-  useMarks();
-  const n = markCount(mealKey(date, meal));
-  if (!n) return <a className="link" href={`#/food/${date}`}>‹ Еда</a>;
+/** "‹ Еда" until something is picked; then the green button with the count: it puts everything into the meal and opens the day. */
+function BackOrDone({ date, meal, back = '‹ Еда' }: { date: string; meal: Meal; back?: string }) {
+  usePicks();
+  const [busy, setBusy] = useState(false);
+  const n = pickCount(mealKey(date, meal));
+  if (!n && !busy) return <a className="link" href={`#/food/${date}`}>{back}</a>;
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    const from = location.hash;
+    try { await savePicks(date, meal); if (location.hash === from) go('food', date); else setBusy(false); }
+    catch (e) { toast(errText(e)); setBusy(false); }
+  };
   return (
-    <button key="done" className="check-pop" aria-label={`Готово, добавлено: ${n}`} onClick={() => go('food', date)}
+    <button key="done" className="check-pop" aria-label={`Готово, выбрано: ${n}`} aria-busy={busy} onClick={() => void save()}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 36, padding: '0 12px 0 8px', borderRadius: 18, background: 'var(--good)', color: '#fff', fontWeight: 800 }}>
-      <Icon d={CHECK_ICON} size={18} /><span key={n} className="count-pop num">{n}</span>
+      {busy ? <Spinner /> : <><Icon d={CHECK_ICON} size={18} /><span key={n} className="count-pop num">{n}</span></>}
     </button>
   );
 }
@@ -365,7 +353,7 @@ function DesktopAdd({ date, meal, ing, onBack }: { date: string; meal: Meal; ing
     <Screen>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
         <section className="col" style={{ flex: '1 1 420px', minWidth: 0, maxWidth: 640, gap: 12 }}>
-          <div>{ing ? <button className="link" onClick={onBack}>‹ Блюдо</button> : <a className="link" href={`#/food/${date}`}>‹ Дневник</a>}</div>
+          <div>{ing ? <button className="link" onClick={onBack}>‹ Блюдо</button> : <BackOrDone date={date} meal={meal} back="‹ Дневник" />}</div>
           <h1 className="display" style={{ fontSize: 28 }}>{ing ? 'Добавить в блюдо' : `Добавить ${MEAL_IN[meal]}`}</h1>
           <AddPanel date={date} meal={meal} ing={ing} />
         </section>
@@ -438,11 +426,12 @@ function WeightScreen({ d, m, id, ing, leave }: { d: string; m: Meal; id: number
   const q = useQuery<{ product: FoodItem }>(`/products/${id}`);
   const it = q.data?.product;
   const panel = mealKey(d, m), food = foodKey({ type: 'product', id });
-  // Already added to this meal (a green check in the list): the same screen changes that entry.
-  const [mark] = useState(() => (ing ? undefined : markOf(panel, food)));
+  // Already picked for this meal (a green check in the list): the same screen changes its weight.
+  const [mark] = useState(() => (ing ? undefined : pickOf(panel, food)));
+  const was = mark?.item.type === 'product' ? mark.item.custom : undefined;
   // Starts empty: the weight is typed or picked from the chips below, never guessed.
   const [grams, setGrams] = useState(mark ? fmtG(mark.grams) : '');
-  const [ov, setOv] = useState<OwnVals | null>(mark?.own ? ownOf(mark.own) : null);
+  const [ov, setOv] = useState<OwnVals | null>(was ? ownOf(was) : null);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
@@ -452,7 +441,7 @@ function WeightScreen({ d, m, id, ing, leave }: { d: string; m: Meal; id: number
   const removeProduct = async () => {
     if (busy) return;
     setBusy(true);
-    try { await api('DELETE', `/products/${id}`); forget(`/products/${id}`, `/food/last-grams?type=product&id=${id}`); invalidate('/products', '/food/recent', '/diary'); toast('Продукт удалён'); history.back(); }
+    try { await api('DELETE', `/products/${id}`); setPick(panel, food, undefined); forget(`/products/${id}`, `/food/last-grams?type=product&id=${id}`); invalidate('/products', '/food/recent', '/diary'); toast('Продукт удалён'); history.back(); }
     catch (e) { toast(e instanceof ApiError && e.code === 'product_in_dish' ? 'Продукт есть в блюде, сначала уберите его оттуда' : errText(e)); setBusy(false); setMenu(false); }
   };
   if (q.error) return <Screen className="modal"><ErrorBox error={q.error} retry={q.reload} /></Screen>;
@@ -470,18 +459,7 @@ function WeightScreen({ d, m, id, ing, leave }: { d: string; m: Meal; id: number
   const add = () => {
     if (!ok || busy) return;
     if (ing) { ing.onAdd(it, g); return; }
-    setBusy(true);
-    // Go back at once, the request finishes in the background (an error still shows a toast).
-    const body = productBody(d, m, it, g);
-    const a = { grams: g, kcal: kcalAt(eff, g), own, path: '/diary', body: { ...body, ...(own ? { custom: own } : {}) } };
-    const say = (e: unknown) => toast(errText(e));
-    if (mark && markOf(panel, food)) {
-      changeFood(panel, food, a, { grams: g, portions: body.portions, ...(own ? { custom: own } : mark.own ? { custom: null } : {}) }, say);
-      toast('Сохранено');
-    } else {
-      addFood(panel, food, a, say);
-      toast(`${it.name} — ${MEAL_IN[m]}`);
-    }
+    setPick(panel, food, { grams: g, kcal: kcalAt(eff, g), item: { ...productPick(it, g), ...(own ? { custom: own } : {}) } });
     leave();
   };
   const chips: [string, number][] = [['100 г', 100], ['150 г', 150], ['200 г', 200], ...(it.portionG ? [['порция', it.portionG] as [string, number]] : [])];

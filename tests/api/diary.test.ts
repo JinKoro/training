@@ -129,6 +129,31 @@ describe('dishes', () => {
     expect((await u.get(`/dishes/${d.id}`)).body.dish.cookedWeight).toBe(300);
   });
 
+  it('a batch: products and a dish at once, in order; one bad item and nothing is written', async () => {
+    const u = await newUser({}, TODAY);
+    const d = (await u.post('/dishes', { name: 'Суп', cookedWeight: 200, ingredients: [{ productId: prod.id, grams: 100 }, { productId: 1, grams: 50 }] })).body.dish;
+    const own = { protein: 1, fat: 2, carbs: 3, kcal: 40 };
+    const items = [
+      { type: 'product', itemId: 1, grams: 62.25, portions: null },
+      { type: 'dish', dishId: d.id, portion: 100, cookedWeight: 400, ingredients: [{ productId: prod.id, grams: 200 }, { productId: 1, grams: 50 }] },
+      { type: 'product', itemId: prod.id, grams: 10, portions: null, custom: own },
+    ];
+    const all = async () => (await u.get(`/diary?from=${TODAY}&to=${TODAY}`)).body.entries;
+    const send = (list: unknown[], meal = 'lunch') => u.post('/diary/batch', { date: TODAY, meal, items: list });
+    expect((await send([...items, { type: 'product', itemId: 99999999, grams: 5 }])).status).toBe(404);
+    expect((await send([...items, { type: 'product', itemId: 1, grams: 0 }])).status).toBe(400);
+    expect((await send([])).status).toBe(400);
+    expect((await send([{ type: 'soup' }])).status).toBe(400);
+    expect(await all()).toEqual([]);
+    expect((await u.get(`/dishes/${d.id}`)).body.dish.cookedWeight).toBe(200);
+    const r = await send(items);
+    expect(r.status).toBe(201);
+    expect(r.body.entries).toHaveLength(4);
+    expect((await all()).map((e: any) => [e.productId, e.grams, e.position, e.custom])).toEqual([[1, 62.25, 0, false], [prod.id, 50, 1, false], [1, 13, 2, false], [prod.id, 10, 3, true]]);
+    expect((await all())[3]).toMatchObject(own);
+    expect((await u.get(`/dishes/${d.id}`)).body.dish.cookedWeight).toBe(400);
+  });
+
   it('custom on a dish ingredient (a dish, not a product) is rejected', async () => {
     const inner = (await a.post('/dishes', { name: 'Внутри', cookedWeight: 100, ingredients: [{ productId: prod.id, grams: 100 }] })).body.dish;
     const r = await a.post('/dishes', { name: 'Снаружи', cookedWeight: 100, ingredients: [{ dishId: inner.id, grams: 100, custom: { protein: 1, fat: 1, carbs: 1, kcal: 10 } }] });

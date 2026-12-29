@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ApiError, api } from '../lib/api';
-import { addFood, foodKey, markOf, mealKey, removeFood, useMarks, type Own } from '../lib/added';
+import { api } from '../lib/api';
+import { foodKey, mealKey, pickOf, setPick, usePicks, type Own } from '../lib/picks';
 import { MEAL_IN, fmt, fmtG, gramsIn, kcalAt, macroLine } from '../lib/calc';
 import { forget, invalidate, useQuery } from '../lib/query';
 import type { FoodItem, Meal } from '../lib/types';
@@ -16,10 +16,11 @@ const MEAL_FROM: Record<Meal, string> = { breakfast: 'из завтрака', lu
  * pot (my portion and the weight of the cooked dish). It goes into the meal as separate products.
  */
 export function DishAdd({ date, meal, id, onDone }: { date: string; meal: Meal; id: number; onDone: () => void }) {
-  useMarks();
+  usePicks();
   const q = useQuery<{ dish: FoodItem; ingredients: Part[] }>(`/dishes/${id}/ingredients`);
   const panel = mealKey(date, meal), food = foodKey({ type: 'dish', id });
-  const mark = markOf(panel, food);
+  const mark = pickOf(panel, food);
+  const sent = mark?.item.type === 'dish' ? mark.item : undefined;
   const [grams, setGrams] = useState<string[] | null>(null);
   const [part, setPart] = useState(false);
   const [portion, setPortion] = useState('');
@@ -30,18 +31,18 @@ export function DishAdd({ date, meal, id, onDone }: { date: string; meal: Meal; 
   const data = q.data;
   useEffect(() => {
     if (!data || grams) return;
-    // Just added: what was typed then (the server may not have answered yet), else what the dish remembers.
-    const sent = mark?.body.ingredients as { productId: number; grams: number }[] | undefined;
-    const same = sent?.length === data.ingredients.length && sent.every((x, k) => x.productId === data.ingredients[k].product.id);
-    const gs = data.ingredients.map((x, k) => (same ? sent![k].grams : x.grams));
-    const pot = same ? (mark!.body.cookedWeight as number | null) : data.dish.cookedWeight;
+    // Picked already: what was typed then, else what the dish remembers.
+    const typed = sent?.ingredients;
+    const same = typed?.length === data.ingredients.length && typed.every((x, k) => x.productId === data.ingredients[k].product.id);
+    const gs = data.ingredients.map((x, k) => (same ? typed![k].grams : x.grams));
+    const pot = same ? sent!.cookedWeight : data.dish.cookedWeight;
     const weighed = !!pot && Math.abs(pot - gs.reduce((a, x) => a + x, 0)) >= 0.5;
     setGrams(gs.map((x) => (x ? fmtG(x) : '')));
     setCooked(weighed ? fmtG(pot!) : '');
-    const was = mark?.body.portion as number | null | undefined;
-    setPart(was != null); // «Съем всё» every time, unless this dish was just added as a part
+    const was = sent?.portion;
+    setPart(was != null); // «Съем всё» every time, unless this dish is picked as a part
     if (was != null) setPortion(fmtG(was));
-  }, [data, grams, mark]);
+  }, [data, grams, sent]);
   if (q.error) return <Screen className="modal"><ErrorBox error={q.error} retry={q.reload} /></Screen>;
   if (!data || !grams) return <Screen className="modal"><Skeleton n={3} /></Screen>;
 
@@ -59,21 +60,21 @@ export function DishAdd({ date, meal, id, onDone }: { date: string; meal: Meal; 
 
   // Other amounts are another pot: last time's cooked weight no longer fits.
   const setG = (k: number, v: string) => { setGrams(grams.map((x, j) => (j === k ? amountText(v, true) : x))); setCooked(''); };
-  const undo = (m = mark) => { const back = removeFood(panel, food, (e) => toast(errText(e)), m); toast(`Убрано: ${dish.name}`, { label: 'Вернуть', run: back }); };
   const add = () => {
     if (!ok) return;
-    const added = addFood(panel, food, {
-      grams: part ? mine : batch, kcal: kcalAll * share, path: '/diary/dish',
-      body: { date, meal, dishId: id, ingredients: list.map((x) => ({ productId: x.product.id, grams: x.g })), cookedWeight: gramsIn(cooked) || null, portion: part ? mine : null },
-    }, (e) => { if (e instanceof ApiError && e.code === 'dish_changed') forget(`/dishes/${id}/ingredients`); toast(errText(e)); });
-    if (mark) toast('Сохранено'); else toast(`${dish.name} — ${MEAL_IN[meal]}`, { label: 'Отменить', run: () => undo(added) });
+    setPick(panel, food, {
+      grams: part ? mine : batch, kcal: kcalAll * share,
+      item: { type: 'dish', dishId: id, ingredients: list.map((x) => ({ productId: x.product.id, grams: x.g })), cookedWeight: gramsIn(cooked) || null, portion: part ? mine : null },
+    });
     onDone();
   };
+  const undo = () => { setPick(panel, food, undefined); toast(`Убрано: ${dish.name}`, { label: 'Вернуть', run: () => setPick(panel, food, mark) }); onDone(); };
   const removeDish = async () => {
     if (busy) return;
     setBusy(true);
     try {
       await api('DELETE', `/dishes/${id}`);
+      setPick(panel, food, undefined);
       forget(`/dishes/${id}`, `/dishes/${id}/ingredients`, `/food/last-grams?type=dish&id=${id}`);
       void invalidate('/dishes', '/food/recent', '/diary');
       toast('Блюдо удалено'); history.back();
@@ -137,7 +138,7 @@ export function DishAdd({ date, meal, id, onDone }: { date: string; meal: Meal; 
         </section>
       ) : null}
       <Tiles m={[of('protein'), of('fat'), of('carbs')]} k={kcalAll * share} big />
-      {mark ? <button className="btn danger" onClick={() => { undo(); onDone(); }}>Убрать {MEAL_FROM[meal]}</button> : null}
+      {mark ? <button className="btn danger" onClick={undo}>Убрать {MEAL_FROM[meal]}</button> : null}
       <div className="kb-cta"><button className="btn big" disabled={!ok} onClick={add}>{mark ? 'Сохранить' : `Добавить ${MEAL_IN[meal]}`}</button></div>
     </Screen>
   );
