@@ -171,10 +171,10 @@ export function AmountInput({ value, onChange, unit, size, label, decimal, place
   const font: React.CSSProperties = { fontFamily: 'var(--display)', fontWeight: 800, fontSize: size, lineHeight: 1.1, letterSpacing: 0 };
   return (
     <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: Math.round(size * 0.18) }}>
-      <span style={{ display: 'inline-grid' }}>
-        <span aria-hidden="true" style={{ ...font, gridArea: '1 / 1', visibility: 'hidden', whiteSpace: 'pre', padding: '0 1px' }}>{value || '0'}</span>
+      <span style={{ position: 'relative', display: 'inline-block' }}>
+        <span aria-hidden="true" style={{ ...font, display: 'block', visibility: 'hidden', whiteSpace: 'pre', padding: '0 1px' }}>{value || '0'}</span>
         <input ref={inputRef} className="amount" placeholder={placeholder} aria-label={label} inputMode={decimal ? 'decimal' : 'numeric'} size={1} value={value} onChange={(e) => onChange(amountText(e.target.value, decimal))}
-          style={{ ...font, gridArea: '1 / 1', width: '100%', minWidth: 0, padding: 0, margin: 0, border: 0, background: 'none', outline: 'none', color: 'var(--ink)', textAlign: 'center' }} />
+          style={{ ...font, position: 'absolute', inset: 0, width: '100%', height: '100%', minWidth: 0, padding: 0, margin: 0, border: 0, background: 'none', outline: 'none', color: 'var(--ink)', textAlign: 'center' }} />
       </span>
       <b style={{ ...font, fontSize: Math.round(size * 0.55) }}>{unit}</b>
     </span>

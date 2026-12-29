@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { keepFocus } from '../lib/keyboard';
 import { foodKey, mealKey, pickOf, setPick, usePicks, type Own } from '../lib/picks';
 import { MEAL_IN, fmt, fmtG, gramsIn, kcalAt, macroLine } from '../lib/calc';
 import { forget, invalidate, useQuery } from '../lib/query';
@@ -139,7 +140,7 @@ export function DishAdd({ date, meal, id, onDone }: { date: string; meal: Meal; 
       ) : null}
       <Tiles m={[of('protein'), of('fat'), of('carbs')]} k={kcalAll * share} big />
       {mark ? <button className="btn danger" onClick={undo}>Убрать {MEAL_FROM[meal]}</button> : null}
-      <div className="kb-cta"><button className="btn big" disabled={!ok} onClick={add}>{mark ? 'Сохранить' : `Добавить ${MEAL_IN[meal]}`}</button></div>
+      <div className="kb-cta" onMouseDown={keepFocus}><button className="btn big" disabled={!ok} onClick={add}>{mark ? 'Сохранить' : `Добавить ${MEAL_IN[meal]}`}</button></div>
     </Screen>
   );
 }

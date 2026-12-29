@@ -16,6 +16,8 @@ export function holdKeyboard() {
   holder.focus({ preventScroll: true });
   timer = window.setTimeout(dropHolder, 5000);
 }
+/** For onMouseDown of buttons used while typing: the field keeps the focus, so the keyboard stays and nothing moves. */
+export const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
 export function dropHolder() { clearTimeout(timer); holder?.remove(); holder = null; }
 export function takeKeyboard(el: HTMLInputElement | null) {
   el?.focus({ preventScroll: true });

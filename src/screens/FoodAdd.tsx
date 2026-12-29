@@ -6,7 +6,7 @@ import { MEALS, MEAL_IN, MEAL_RU, fmt, fmtG, gramsIn, fmtKcal, isPer100, kcal, k
 import { addDays, dayMonth, diffDays, isDayStr, today } from '../lib/dates';
 import { getCamera, parkCamera } from '../lib/camera';
 import { foodKey, mealKey, pickCount, pickOf, savePicks, setPick, usePicks } from '../lib/picks';
-import { holdKeyboard, takeKeyboard } from '../lib/keyboard';
+import { holdKeyboard, keepFocus, takeKeyboard } from '../lib/keyboard';
 import { invalidate, seed, useQuery, forget } from '../lib/query';
 import { go, onBackClick, replace } from '../lib/router';
 import type { Entry, FoodItem, Meal } from '../lib/types';
@@ -143,8 +143,6 @@ const PLUS_ICON = 'M12 5v14M5 12h14';
 const SPARK_ICON = 'M12 3l1.9 4.9L19 10l-5.1 2.1L12 17l-1.9-4.9L5 10l5.1-2.1zM19 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z';
 const CLOCK_ICON = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2';
 const X_ICON = 'M6 6l12 12M18 6L6 18';
-/** Taps on the history list must not take focus from the search field (that would close the list). */
-const keepFocus = (e: React.SyntheticEvent) => e.preventDefault();
 type Tab = 'recent' | 'yesterday' | 'library' | 'dishes';
 const LIB_MINE = 30; // «Библиотека» tab: the user's own products, newest first
 const TABS: [Tab, string][] = [['recent', 'Недавние'], ['yesterday', 'Вчера'], ['library', 'Библиотека'], ['dishes', 'Блюда']];
@@ -495,14 +493,14 @@ function WeightScreen({ d, m, id, ing, leave }: { d: string; m: Meal; id: number
             : <AmountInput inputRef={field} label="Граммы" value={grams} onChange={setGrams} unit="г" size={44} decimal placeholder="0" />}
         </label>
       </form>
-      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${chips.length}, minmax(0, 1fr))`, gap: 8 }}>
-        {chips.map(([l, v]) => <button key={l} className="chip" aria-pressed={g === v} onClick={() => setGrams(fmtG(v))} style={{ height: 44, borderRadius: 22, padding: 0 }}>{l}</button>)}
+      <div className="weigh-chips" onMouseDown={keepFocus} style={{ display: 'grid', gridTemplateColumns: `repeat(${chips.length}, minmax(0, 1fr))`, gap: 8 }}>
+        {chips.map(([l, v]) => <button key={l} className="chip" aria-pressed={g === v} onClick={() => setGrams(fmtG(v))} style={{ borderRadius: 22, padding: 0 }}>{l}</button>)}
       </div>
       <Tiles m={m100} k={kcalAt(eff, g)} big tenths={kcalTenths(eff)} />
       {/* own values belong to a diary entry; an ingredient always takes the product's */}
       {!ing ? <OwnMacros value={ov} onChange={setOv} base={it} /> : null}
       {mark ? <button className="btn danger" onClick={() => { takeOut(panel, it); leave(); }}>Убрать из {MEAL_GEN[m]}</button> : null}
-      <div className="kb-cta"><button className="btn big" type="submit" form="weigh-form" disabled={busy || !ok}>{ing ? 'Добавить в блюдо' : mark ? 'Сохранить' : `Добавить ${MEAL_IN[m]}`}</button></div>
+      <div className="kb-cta" onMouseDown={keepFocus}><button className="btn big" type="submit" form="weigh-form" disabled={busy || !ok}>{ing ? 'Добавить в блюдо' : mark ? 'Сохранить' : `Добавить ${MEAL_IN[m]}`}</button></div>
     </Screen>
   );
 }

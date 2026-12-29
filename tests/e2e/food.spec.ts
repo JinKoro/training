@@ -745,4 +745,46 @@ test.describe('Food diary', () => {
     await meal(page, 'Обед').getByRole('link', { name: 'Добавить' }).click();
     await expect.poll(names).toEqual(['Гречка варёная', 'Куриная грудка', 'Банан']); // picked last = newest
   });
+
+  test('Android: one tap on the add button with the keyboard up is enough; the unit stands next to the number', async ({ authed: page, user }) => {
+    // the keyboard: while a field has focus only the top 440 px are visible
+    await page.addInitScript(() => {
+      const real = Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'height')!;
+      Object.defineProperty(VisualViewport.prototype, 'height', { configurable: true, get() { return document.activeElement?.tagName === 'INPUT' ? 440 : real.get!.call(this); } });
+    });
+    const { products } = await call(user.token, 'GET', `/products?q=${encodeURIComponent('Гречка варёная')}`);
+    await open(page, `food/${D}/item/product/${products[0].id}/lunch`);
+    await page.getByLabel('Граммы').fill('30');
+    const add = page.getByRole('button', { name: 'Добавить в обед' });
+    await expect.poll(async () => { const b = (await add.boundingBox())!; return b.y + b.height; }).toBeLessThanOrEqual(440);
+    const top = (await add.boundingBox())!.y;
+    const tiles = (await page.getByText('углев.').boundingBox())!;
+    expect(tiles.y + tiles.height).toBeLessThanOrEqual(top); // nothing is cut by the button
+    const input = (await page.getByLabel('Граммы').boundingBox())!, unit = (await page.locator('.weigh-field b').boundingBox())!;
+    expect(input.width).toBeLessThan(70);
+    expect(unit.x - (input.x + input.width)).toBeLessThan(14);
+    // a chip keeps the keyboard, so the button stays where it is
+    await page.getByRole('button', { name: '150 г' }).tap();
+    await expect(page.getByLabel('Граммы')).toBeFocused();
+    const b = (await add.boundingBox())!;
+    await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+    await expect(page).toHaveURL(new RegExp(`#/food/${D}/add/lunch`), { timeout: 2000 });
+    await expect(page.getByRole('button', { name: 'Готово, выбрано: 1' })).toBeVisible();
+  });
+
+  test('Android: a button of any form works from the first tap with the keyboard up', async ({ authed: page }) => {
+    await page.addInitScript(() => {
+      const real = Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'height')!;
+      Object.defineProperty(VisualViewport.prototype, 'height', { configurable: true, get() { return document.activeElement?.tagName === 'INPUT' ? 440 : real.get!.call(this); } });
+    });
+    await open(page, `food/${D}/new-product/lunch/-`);
+    await page.getByLabel('Название').fill('Тестовый кекс');
+    await page.getByLabel('Белки, г').fill('5');
+    const save = page.getByRole('button', { name: 'Сохранить и выбрать вес' });
+    await save.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    const b = (await save.boundingBox())!;
+    await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+    await expect(page.getByRole('heading', { name: 'Тестовый кекс' })).toBeVisible({ timeout: 4000 });
+  });
 });

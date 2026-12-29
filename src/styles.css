@@ -84,8 +84,14 @@ html:has(.shell-m) body, html:has(.shell-m) #root { min-height: 0; height: 0; }
 /* The main button of a screen where a number is typed: at the bottom of the visible part, so right above the keyboard. */
 .kb-cta { position: sticky; bottom: 0; z-index: 5; margin-top: auto; padding: 14px 0 calc(18px + var(--safe-bottom)); background: linear-gradient(180deg, transparent 0, var(--bg) 14px); }
 .kb-cta > .btn { width: 100%; }
-html[data-kb] .kb-cta { padding: 8px 0 10px; background: var(--bg); }
-.weigh-field { height: 76px; border-radius: 20px; background: var(--card); border: 2px solid transparent; display: flex; align-items: center; justify-content: center; cursor: text; }
+html[data-kb] .kb-cta { padding: 6px 0 8px; background: var(--bg); }
+/* Little room above the keyboard (Android has a row of tools over it): tighter, so the button covers nothing. */
+html[data-kb] .page.weigh { gap: 8px; padding-top: calc(6px + var(--safe-top)); }
+html[data-kb] .weigh-field { height: 62px; }
+html[data-kb] .kb-cta > .btn { height: 54px; }
+.weigh-chips > .chip { height: 44px; }
+html[data-kb] .weigh-chips > .chip { height: 40px; }
+.weigh-field { height: 76px; border-radius: 20px; background: var(--card); border: 2px solid transparent; display: flex; align-items: center; justify-content: center; cursor: text; flex: none; }
 .weigh-field:focus-within { border-color: var(--acc); }
 .ing-g { width: 72px; height: 44px; border-radius: 12px; border: 2px solid transparent; background: var(--bg); color: var(--ink); text-align: center; font-size: 17px; font-weight: 800; padding: 0; outline: none; }
 .ing-g:focus { border-color: var(--acc); }

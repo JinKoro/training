@@ -51,7 +51,9 @@ for (const ev of ['resize', 'orientationchange', 'pageshow']) window.addEventLis
 window.visualViewport?.addEventListener('resize', syncSoon);
 window.visualViewport?.addEventListener('scroll', syncAppHeight);
 // Keyboard opens/closes with focus; its height animates in, so re-check over the next second too.
-document.addEventListener('focusin', syncSoon);
+// Only for fields: on Android a tapped button takes the focus in the middle of the tap. Laying the page out anew right
+// then moved the button from under the finger and the tap was lost (the first one only closed the keyboard).
+document.addEventListener('focusin', (e) => { if (/^(INPUT|TEXTAREA)$/.test((e.target as Element).tagName)) syncSoon(); });
 document.addEventListener('focusout', () => setTimeout(syncSoon, 50));
 screen.orientation?.addEventListener?.('change', syncSoon);
 /**
