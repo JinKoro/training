@@ -683,13 +683,13 @@ test.describe('Food diary', () => {
     await expect.poll(list).toEqual([]);
     await page.getByRole('link', { name: /Плов с курицей/ }).first().click();
     await page.getByRole('button', { name: 'Добавить в обед' }).click();
-    // also from the day, where the toast is still up (above the menu)
-    await page.getByRole('button', { name: /Готово, добавлено/ }).click();
-    await expect(entryRow(page, 'Гречка варёная')).toBeVisible();
-    const tb = (await toast(page).boundingBox())!;
-    expect(tb.y + tb.height).toBeLessThanOrEqual((await page.locator('.tabbar').boundingBox())!.y);
     await toast(page).getByRole('button', { name: 'Отменить' }).click();
-    await expect(entryRow(page, 'Гречка варёная')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Убрать: Плов с курицей' })).toHaveCount(0);
+    // «Вернуть» belongs to this list: leaving it takes the toast away
+    await expect(toast(page)).toContainText('Убрано: Плов с курицей');
+    await page.getByRole('link', { name: '‹ Еда' }).click();
+    await expect(page).toHaveURL(new RegExp(`#/food/${D}$`));
+    await expect(toast(page)).toHaveCount(0, { timeout: 1000 });
     await page.waitForTimeout(800);
     await expect.poll(list).toEqual([]);
   });

@@ -128,7 +128,9 @@ let toastTimer: number | undefined;
 /** How long a toast stays. */
 const TOAST_MS = 2400;
 const UNDO_MS = 5000;
-/** `action`: a button in the toast («Вернуть»); such a toast stays longer. */
+/** The toast's button belongs to the add-food list: on any other screen a tap would change a meal that is not in view. */
+if (typeof window !== 'undefined') window.addEventListener('hashchange', () => { if (!/^#\/food\/[^/]+\/add(\/|$)/.test(location.hash)) document.querySelector('.toast.has-act')?.remove(); });
+/** `action`: a button in the toast («Вернуть»); such a toast stays longer, but only on the add-food list. */
 export function toast(text: string, action?: { label: string; run: () => void }) {
   document.querySelector('.toast')?.remove();
   const el = document.createElement('div');
