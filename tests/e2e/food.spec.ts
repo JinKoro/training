@@ -658,8 +658,9 @@ test.describe('Food diary', () => {
     await open(page, `food/${D}/add/lunch`);
     await page.getByRole('tab', { name: 'Блюда' }).click();
     await page.getByRole('link', { name: /Плов с курицей/ }).first().click();
-    // a cooked weight unlike the raw sum: a part of a pot
-    await expect(page.getByRole('button', { name: 'Съем часть' })).toHaveAttribute('aria-pressed', 'true');
+    // «Съем всё» at first, also for a pot that was weighed; its weight is remembered under «Съем часть»
+    await expect(page.getByRole('button', { name: 'Съем всё' })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Съем часть' }).click();
     await expect(page.getByLabel('Вес готового, г')).toHaveValue('500');
     const buck = page.getByLabel('Гречка варёная, граммы');
     await buck.fill('200,5');

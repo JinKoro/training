@@ -39,7 +39,7 @@ export function DishAdd({ date, meal, id, onDone }: { date: string; meal: Meal; 
     setGrams(gs.map((x) => (x ? fmtG(x) : '')));
     setCooked(weighed ? fmtG(pot!) : '');
     const was = mark?.body.portion as number | null | undefined;
-    setPart(mark ? was != null : data.dish.part ?? weighed);
+    setPart(was != null); // «Съем всё» every time, unless this dish was just added as a part
     if (was != null) setPortion(fmtG(was));
   }, [data, grams, mark]);
   if (q.error) return <Screen className="modal"><ErrorBox error={q.error} retry={q.reload} /></Screen>;
