@@ -59,14 +59,14 @@ export function DishAdd({ date, meal, id, onDone }: { date: string; meal: Meal; 
 
   // Other amounts are another pot: last time's cooked weight no longer fits.
   const setG = (k: number, v: string) => { setGrams(grams.map((x, j) => (j === k ? amountText(v, true) : x))); setCooked(''); };
-  const undo = () => { const back = removeFood(panel, food, (e) => toast(errText(e))); toast(`Убрано: ${dish.name}`, { label: 'Вернуть', run: back }); };
+  const undo = (m = mark) => { const back = removeFood(panel, food, (e) => toast(errText(e)), m); toast(`Убрано: ${dish.name}`, { label: 'Вернуть', run: back }); };
   const add = () => {
     if (!ok) return;
-    addFood(panel, food, {
+    const added = addFood(panel, food, {
       grams: part ? mine : batch, kcal: kcalAll * share, path: '/diary/dish',
       body: { date, meal, dishId: id, ingredients: list.map((x) => ({ productId: x.product.id, grams: x.g })), cookedWeight: gramsIn(cooked) || null, portion: part ? mine : null },
     }, (e) => { if (e instanceof ApiError && e.code === 'dish_changed') forget(`/dishes/${id}/ingredients`); toast(errText(e)); });
-    if (mark) toast('Сохранено'); else toast(`${dish.name} — ${MEAL_IN[meal]}`, { label: 'Отменить', run: undo });
+    if (mark) toast('Сохранено'); else toast(`${dish.name} — ${MEAL_IN[meal]}`, { label: 'Отменить', run: () => undo(added) });
     onDone();
   };
   const removeDish = async () => {

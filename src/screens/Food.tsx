@@ -6,7 +6,6 @@ import { addDays, dayMonth, diffDays, fromDay, isDayStr, plural, today, WD_SHORT
 import { useDays } from '../lib/hooks';
 import { go } from '../lib/router';
 import { invalidate } from '../lib/query';
-import { entryChanged, entryGone, mealGone } from '../lib/added';
 import type { Entry, Meal } from '../lib/types';
 import { FoodArt, Icon } from '../art';
 import { AmountInput, ErrorBox, Screen, Sheet, Skeleton, errText, toast, NoNormCard } from '../ui';
@@ -20,7 +19,7 @@ const RATIO_ICON = 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4';
 const TRASH_ICON = 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3';
 
 async function deleteEntry(e: Entry): Promise<boolean> {
-  try { await api('DELETE', `/diary/${e.id}`); entryGone(e.id); invalidate('/diary'); toast(`Удалено: ${e.name}`); return true; } catch (err) { toast(errText(err)); return false; }
+  try { await api('DELETE', `/diary/${e.id}`); invalidate('/diary'); toast(`Удалено: ${e.name}`); return true; } catch (err) { toast(errText(err)); return false; }
 }
 
 const OPEN = 72; // width of the revealed trash button
@@ -316,11 +315,11 @@ function EntrySheet({ entry, onClose }: { entry: Entry | null; onClose: () => vo
   const custom = vals ? (entry.custom || !same ? { custom: vals } : {}) : entry.custom ? { custom: null } : {};
   const save = async () => {
     onClose();
-    try { entryChanged((await api<{ entry: Entry }>('PATCH', `/diary/${entry.id}`, { grams: g, ...custom })).entry); invalidate('/diary'); } catch (e) { toast(errText(e)); }
+    try { await api('PATCH', `/diary/${entry.id}`, { grams: g, ...custom }); invalidate('/diary'); } catch (e) { toast(errText(e)); }
   };
   const remove = async () => {
     onClose();
-    try { await api('DELETE', `/diary/${entry.id}`); entryGone(entry.id); invalidate('/diary'); } catch (e) { toast(errText(e)); }
+    try { await api('DELETE', `/diary/${entry.id}`); invalidate('/diary'); } catch (e) { toast(errText(e)); }
   };
   return (
     <AmountSheet name={entry.name} icon={entry.icon} base={entry} dish={!!entry.dishId} grams={grams} setGrams={setGrams} step={50}
@@ -401,7 +400,6 @@ function CopySheet({ date, meal, entries, onClose }: { date: string; meal: Meal 
     setBusy(true);
     try {
       await api('POST', '/diary/copy', { fromDate: date, meal, targets: sel.map((k) => { const [d, m] = k.split('|'); return { date: d, meal: m }; }), mode, entryIds: picked.map((e) => e.id) });
-      if (mode === 'replace') for (const k of sel) { const [d, m] = k.split('|'); mealGone(d, m); }
       invalidate('/diary');
       toast('Скопировано');
       onClose();

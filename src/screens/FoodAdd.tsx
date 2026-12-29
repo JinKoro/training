@@ -5,7 +5,7 @@ import { api, ApiError } from '../lib/api';
 import { MEALS, MEAL_IN, MEAL_RU, fmt, fmtG, gramsIn, fmtKcal, isPer100, kcal, kcal100, kcalAt, kcalTenths, macroLine, macrosFit, sumKcal } from '../lib/calc';
 import { addDays, dayMonth, diffDays, isDayStr, today } from '../lib/dates';
 import { getCamera, parkCamera } from '../lib/camera';
-import { addFood, changeFood, foodKey, markCount, markOf, mealKey, removeFood, useMarks } from '../lib/added';
+import { addFood, changeFood, foodKey, markCount, markOf, mealKey, removeFood, resetMarks, useMarks, type Mark } from '../lib/added';
 import { holdKeyboard, takeKeyboard } from '../lib/keyboard';
 import { invalidate, seed, useQuery, forget } from '../lib/query';
 import { go, onBackClick, replace } from '../lib/router';
@@ -61,8 +61,8 @@ const PLUS: React.CSSProperties = { width: 36, height: 36, borderRadius: 18, bor
 const CHECK_ICON = 'M5 12.5l4.5 4.5L19 7.5';
 
 /** Takes an added food out of the meal, with «Вернуть» for a while. */
-function takeOut(panel: string, it: Pick<FoodItem, 'type' | 'id' | 'name'>) {
-  const back = removeFood(panel, foodKey(it), (e) => toast(errText(e)));
+function takeOut(panel: string, it: Pick<FoodItem, 'type' | 'id' | 'name'>, mark?: Mark) {
+  const back = removeFood(panel, foodKey(it), (e) => toast(errText(e)), mark);
   toast(`Убрано: ${it.name}`, { label: 'Вернуть', run: back });
 }
 
@@ -116,8 +116,8 @@ function ItemRow({ it, href, sub, onAdd, panel, onOpen, onPick }: {
 /** The whole 44 px around the round button takes the tap. */
 const HIT: React.CSSProperties = { width: 44, height: 44, marginRight: -4, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' };
 
-/** The food day calls this: a new visit to the add panel starts with an empty search (the checks stay). */
-export function resetAdded() { for (const [k, v] of panelState) panelState.set(k, { ...v, q: '' }); }
+/** The food day calls this: a new visit to the add panel starts with an empty search and nothing checked. */
+export function resetAdded() { resetMarks(); for (const [k, v] of panelState) panelState.set(k, { ...v, q: '' }); }
 
 /** The body of POST /diary for a product: whole pieces are kept as pieces. */
 const productBody = (date: string, meal: Meal, it: FoodItem, g: number) => {
@@ -193,8 +193,8 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
     const p = mealKey(d, m);
     const say = (e: unknown) => toast(errText(e));
     if (it.type === 'dish') {
-      addFood(p, foodKey(it), { grams: g, kcal: kcalAt(it, g), path: '/diary/dish', body: { date: d, meal: m, dishId: it.id, portion: g } }, say);
-      toast(`${it.name} — ${MEAL_IN[m]}`, { label: 'Отменить', run: () => takeOut(p, it) });
+      const added = addFood(p, foodKey(it), { grams: g, kcal: kcalAt(it, g), path: '/diary/dish', body: { date: d, meal: m, dishId: it.id, portion: g } }, say);
+      toast(`${it.name} — ${MEAL_IN[m]}`, { label: 'Отменить', run: () => takeOut(p, it, added) });
       return;
     }
     addFood(p, foodKey(it), { grams: g, kcal: kcalAt(it, g), path: '/diary', body: productBody(d, m, it, g) }, say);

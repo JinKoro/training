@@ -627,6 +627,11 @@ test.describe('Food diary', () => {
     await expect(check).toBeVisible();
     await check.click();
     await expect(toast(page)).toContainText('Убрано: Куриная грудка');
+    // at the bottom, off the back button
+    await page.waitForTimeout(400);
+    const tb = (await toast(page).boundingBox())!;
+    expect(tb.y).toBeGreaterThan(700);
+    expect(tb.y + tb.height).toBeLessThanOrEqual(844);
     await expect(page.getByRole('link', { name: '‹ Еда' })).toBeVisible();
     await expect.poll(list).toEqual([]);
     await toast(page).getByRole('button', { name: 'Вернуть' }).click();
@@ -639,16 +644,13 @@ test.describe('Food diary', () => {
     await page.getByRole('button', { name: 'Сохранить' }).click();
     await expect(page.getByText(/^Добавлено 62,25 г · /)).toBeVisible();
     await expect.poll(list).toEqual([62.25]);
-    // kept after a visit to the day; deleted there, the check goes too
+    // the next visit from the day starts with nothing checked, and the same food can be added once more
     await page.getByRole('button', { name: 'Готово, добавлено: 1' }).click();
     await meal(page, 'Обед').getByRole('link', { name: 'Добавить' }).click();
-    await expect(check).toBeVisible();
-    await page.getByRole('button', { name: 'Готово, добавлено: 1' }).click();
-    await entryRow(page, 'Куриная грудка').click();
-    await sheet(page, 'Куриная грудка').getByRole('button', { name: 'Удалить из дневника' }).click();
-    await expect(entryRow(page, 'Куриная грудка')).toHaveCount(0);
-    await meal(page, 'Обед').getByRole('link', { name: 'Добавить' }).click();
-    await expect(page.getByRole('button', { name: 'Добавить Куриная грудка' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '‹ Еда' })).toBeVisible();
+    await expect(check).toHaveCount(0);
+    await page.getByRole('button', { name: 'Добавить Куриная грудка' }).click();
+    await expect.poll(list).toEqual([62.25, 62.25]);
   });
 
   test('a dish cooked with other amounts: products in the meal, remembered, saved again without doubling, undone at once', async ({ authed: page, user }) => {
@@ -681,8 +683,13 @@ test.describe('Food diary', () => {
     await expect.poll(list).toEqual([]);
     await page.getByRole('link', { name: /Плов с курицей/ }).first().click();
     await page.getByRole('button', { name: 'Добавить в обед' }).click();
+    // also from the day, where the toast is still up (above the menu)
+    await page.getByRole('button', { name: /Готово, добавлено/ }).click();
+    await expect(entryRow(page, 'Гречка варёная')).toBeVisible();
+    const tb = (await toast(page).boundingBox())!;
+    expect(tb.y + tb.height).toBeLessThanOrEqual((await page.locator('.tabbar').boundingBox())!.y);
     await toast(page).getByRole('button', { name: 'Отменить' }).click();
-    await expect(page.getByRole('button', { name: 'Убрать: Плов с курицей' })).toHaveCount(0);
+    await expect(entryRow(page, 'Гречка варёная')).toHaveCount(0);
     await page.waitForTimeout(800);
     await expect.poll(list).toEqual([]);
   });
