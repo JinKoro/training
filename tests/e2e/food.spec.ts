@@ -707,4 +707,28 @@ test.describe('Food diary', () => {
     await page.getByLabel('Граммы').press('Enter');
     await expect(page).toHaveURL(new RegExp(`#/food/${D}/add/lunch`));
   });
+
+  test('«Недавние» keep their order while foods are added; the next visit has the newest first', async ({ authed: page, user }) => {
+    const y = addDays(D, -1);
+    for (const n of ['Куриная грудка', 'Гречка варёная', 'Банан']) await addEntry(user.token, y, 'lunch', n, 100);
+    await open(page, `food/${D}`);
+    await meal(page, 'Обед').getByRole('link', { name: 'Добавить' }).click();
+    const names = () => page.locator('.row.a-in b').filter({ hasText: /^(Куриная грудка|Гречка варёная|Банан)$/ }).allTextContents();
+    await expect.poll(names).toEqual(['Банан', 'Гречка варёная', 'Куриная грудка']);
+    const fresh = page.waitForResponse((r) => r.url().includes('/food/recent') && r.request().method() === 'GET');
+    await page.getByRole('button', { name: 'Добавить Куриная грудка' }).click();
+    await fresh;
+    await page.waitForTimeout(300);
+    expect(await names()).toEqual(['Банан', 'Гречка варёная', 'Куриная грудка']);
+    // also after the weight screen
+    await page.getByRole('link', { name: /Гречка варёная/ }).first().click();
+    await page.getByLabel('Граммы').fill('150');
+    await page.getByRole('button', { name: 'Добавить в обед' }).click();
+    await expect(page.getByRole('button', { name: 'Убрать: Гречка варёная' })).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(await names()).toEqual(['Банан', 'Гречка варёная', 'Куриная грудка']);
+    await page.getByRole('button', { name: 'Готово, добавлено: 2' }).click();
+    await meal(page, 'Обед').getByRole('link', { name: 'Добавить' }).click();
+    await expect.poll(names).toEqual(['Гречка варёная', 'Куриная грудка', 'Банан']);
+  });
 });

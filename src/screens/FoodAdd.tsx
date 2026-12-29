@@ -116,8 +116,20 @@ function ItemRow({ it, href, sub, onAdd, panel, onOpen, onPick }: {
 /** The whole 44 px around the round button takes the tap. */
 const HIT: React.CSSProperties = { width: 44, height: 44, marginRight: -4, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' };
 
+/**
+ * «Недавние» come newest first, so an added food would jump to the top under the finger. The order seen first stays
+ * for the whole visit (also after the weight screen); foods that were not there go to the end.
+ */
+const recentOrder = new Map<string, string[]>();
+function keepOrder(key: string, items: FoodItem[]) {
+  const order = recentOrder.get(key) ?? [];
+  for (const it of items) if (!order.includes(foodKey(it))) order.push(foodKey(it));
+  recentOrder.set(key, order);
+  return [...items].sort((a, b) => order.indexOf(foodKey(a)) - order.indexOf(foodKey(b)));
+}
+
 /** The food day calls this: a new visit to the add panel starts with an empty search and nothing checked. */
-export function resetAdded() { resetMarks(); for (const [k, v] of panelState) panelState.set(k, { ...v, q: '' }); }
+export function resetAdded() { resetMarks(); recentOrder.clear(); for (const [k, v] of panelState) panelState.set(k, { ...v, q: '' }); }
 
 /** The body of POST /diary for a product: whole pieces are kept as pieces. */
 const productBody = (date: string, meal: Meal, it: FoodItem, g: number) => {
@@ -241,7 +253,7 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
       </div>
     );
   } else if (curTab === 'recent') {
-    const items = recent.data?.items.filter((it) => !ing || it.type === 'product');
+    const items = recent.data && keepOrder(key, recent.data.items).filter((it) => !ing || it.type === 'product');
     body = !items ? wait(recent, 4) : items.length ? (
       <div className="col" style={{ gap: 4 }}>
         {items.map((it) => <ItemRow key={`${it.type}${it.id}`} it={it} href={itemHref(it)} onPick={pickOf(it)} sub={`${WHEN(it.lastDate!, d)} · ${gramsText(it, it.lastGrams!)} · ${fmt(kcalAt(it, it.lastGrams!))} ккал`} onAdd={quick(it, it.lastGrams!)} panel={panel} />)}
