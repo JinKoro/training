@@ -3,6 +3,7 @@ import {
   createSession, deleteOtherSessions, deleteSession, hashPassword, requireUser, verifyPassword,
 } from './auth.js';
 import { logLogin, markDay } from './track.js';
+import { once } from './once.js';
 import { confirmByGoogle, findFlow, googleCallback, spendFlow, startGoogle } from './google.js';
 import { EMAIL_RE, arr, day, isDay, macros, num, oneOf, str } from './validate.js';
 import { SUB_IDS, SUB_NAMES, guessSub } from './categories.js';
@@ -444,12 +445,13 @@ const LOGIN_WINDOW = 15 * 60_000, LOGIN_MAX_EMAIL = 10, LOGIN_MAX_IP = 30;
 // (13 vs 10 of 22 fully right), answers in ~2.5 s instead of ~12 s and costs ~16 neurons a photo instead of ~86.
 const LABEL_MODEL = '@cf/google/gemma-4-26b-a4b-it';
 const LABEL_PROMPT = `This is a photo of a food package (front and/or the nutrition facts table), or a screenshot that shows a food with its nutrition: a food-tracking app (FatSecret, YAZIO, MyFitnessPal…), a shop or recipe site. Read everything you can find and return only JSON:
-{"name": string|null, "brand": string|null, "barcode": string|null, "category": string|null, "kcal": number|null, "protein": number|null, "fat": number|null, "carbs": number|null}.
+{"name": string|null, "brand": string|null, "barcode": string|null, "category": string|null, "kcal": number|null, "kj": number|null, "protein": number|null, "fat": number|null, "carbs": number|null}.
 - name: a SHORT Russian name, at most 5 words: what the product is (творог, йогурт, сырок, паста творожная, молоко…) plus what tells it apart (flavour, fat %, variety). Not the brand, not the weight, no quotes, no marketing words. Rephrase a long label name, keeping its meaning. Examples: «Паста творожная "Творожок" с вкусовым наполнителем "Груша-Банан"» → "Творожок груша-банан"; «Йогурт питьевой с наполнителем клубника-земляника 1,5%» → "Йогурт питьевой клубника 1,5%"; «Творог 5%» → "Творог 5%". null if not visible.
 - brand: the brand / trademark (e.g. "Простоквашино"); null if not visible.
 - barcode: the EAN/UPC digits printed under the barcode (8, 12 or 13 digits, digits only); null if not readable.
 - category: the id of the best matching category from this list, or null: ${Object.entries(SUB_NAMES).map(([id, n]) => `${id}=${n}`).join('; ')}.
-- kcal, protein, fat, carbs: values PER 100 g (or per 100 ml). If the table has several columns (per 100 g and per portion), use the per-100 g column. If only per-portion values and the portion weight are given, convert to per 100 g (an app showing "1 упаковка (50 г)" or a diary entry of 150 г with its values: scale them to 100 g). kcal is energy in kilocalories (not kJ). Decimal commas are decimal points. Apps shorten the words: "Ккал"/"Калории"/"Энергия" = kcal, "Белк"/"Б" = protein, "Жир"/"Ж" = fat, "Углев"/"У" = carbs.
+- kcal, protein, fat, carbs: values PER 100 g (or per 100 ml). If the table has several columns (per 100 g and per portion), use the per-100 g column. If only per-portion values and the portion weight are given, convert to per 100 g (an app showing "1 упаковка (50 г)" or a diary entry of 150 г with its values: scale them to 100 g). Decimal commas are decimal points. Apps shorten the words: "Ккал"/"Калории"/"Энергия" = kcal, "Белк"/"Б" = protein, "Жир"/"Ж" = fat, "Углев"/"У" = carbs.
+- Energy is often printed in two units, e.g. "1046 кДж / 250 ккал", "кДж/ккал 1046/250", "Energy 1046 kJ (250 kcal)". kcal is ONLY the number in kilocalories (ккал, kcal, Cal); kj is ONLY the number in kilojoules (кДж, kJ). The kilojoule number is always about 4.2 times bigger. Never put kilojoules into kcal. If only kilojoules are printed, give kj and leave kcal null; do not convert.
 - If several foods are shown (a diary or a list), describe the first one, or the one opened or highlighted.
 Use null for anything you cannot read. Never guess.`;
 
@@ -457,7 +459,7 @@ Use null for anything you cannot read. Never guess.`;
 async function readLabelAI(env, image) {
   const schema = {
     type: 'json_schema',
-    json_schema: { type: 'object', properties: { ...Object.fromEntries(['name', 'brand', 'barcode', 'category'].map((k) => [k, { type: ['string', 'null'] }])), ...Object.fromEntries(['kcal', 'protein', 'fat', 'carbs'].map((k) => [k, { type: ['number', 'null'] }])) }, required: ['name', 'brand', 'barcode', 'category', 'kcal', 'protein', 'fat', 'carbs'] },
+    json_schema: { type: 'object', properties: { ...Object.fromEntries(['name', 'brand', 'barcode', 'category'].map((k) => [k, { type: ['string', 'null'] }])), ...Object.fromEntries(['kcal', 'kj', 'protein', 'fat', 'carbs'].map((k) => [k, { type: ['number', 'null'] }])) }, required: ['name', 'brand', 'barcode', 'category', 'kcal', 'kj', 'protein', 'fat', 'carbs'] },
   };
   // First with the JSON schema; if that fails or reads nothing, once more in free text (forced into the schema, the model
   // sometimes gives all nulls where it would rather explain itself, e.g. a screenshot with several foods), the JSON taken
@@ -504,26 +506,35 @@ function labelOf(j) {
     name: shortName(text(j.name, 120)), brand: text(j.brand, 40),
     barcode: /^(\d{8}|\d{12,14})$/.test(code) ? code : null,
     category: typeof j.category === 'string' && SUB_NAMES[j.category] ? j.category : null,
-    ...fixLabelNumbers({ kcal: num(j.kcal, 4000), protein: num(j.protein, 100), fat: num(j.fat, 100), carbs: num(j.carbs, 100) }),
+    ...fixLabelNumbers({ kcal: num(j.kcal, 4000), kj: num(j.kj, 4000), protein: num(j.protein, 100), fat: num(j.fat, 100), carbs: num(j.carbs, 100) }),
   };
   return Object.values(out).some((v) => v !== null) ? out : null;
 }
 
 /**
  * Sanity checks on numbers read from a label, against energy = 4·P + 9·F + 4·C:
+ * - no kcal, or a kcal that contradicts the kJ next to it (the same number, or the two swapped) → worked out from the kJ;
  * - kcal far above that and kcal / 4.184 close to it → the model took the kJ figure ("450" for 110 kcal ketchup);
- * - kcal still impossible (> 900) → dropped;
+ * - kcal still impossible (> 900) → it is kJ, unless the macros say otherwise; then dropped;
  * - a nutrient left empty while kcal is already explained by the others → it is 0 (oil: only fat is printed).
  * Exported for tests.
  */
-export function fixLabelNumbers({ kcal, protein, fat, carbs }) {
+export function fixLabelNumbers({ kcal, kj: joules = null, protein, fat, carbs }) {
   const known = [protein, fat, carbs].filter((v) => v !== null);
   const calc = 4 * (protein ?? 0) + 9 * (fat ?? 0) + 4 * (carbs ?? 0);
+  const near = (a, b) => Math.abs(a - b) <= Math.max(3, b * 0.05);
+  const toKcal = (v) => Math.round((v / 4.184) * 10) / 10;
+  if (joules) {
+    if (kcal === null) kcal = toKcal(joules);
+    else if (near(kcal, joules * 4.184)) kcal = joules; // the two swapped
+    // the same number twice: it is kJ, unless the macros agree with it as kcal
+    else if (near(kcal, joules) && !(known.length >= 2 && Math.abs(kcal - calc) < Math.abs(toKcal(kcal) - calc))) kcal = toKcal(joules);
+  }
   if (kcal !== null && known.length >= 2 && calc > 0) {
     const kj = kcal / 4.184;
     if (kcal > calc * 1.6 + 20 && Math.abs(kj - calc) <= Math.max(15, calc * 0.2)) kcal = Math.round(kj * 10) / 10;
   }
-  if (kcal !== null && kcal > 900) kcal = null;
+  if (kcal !== null && kcal > 900) kcal = known.length < 2 && toKcal(kcal) <= 900 ? toKcal(kcal) : null;
   if (kcal !== null && known.length >= 1 && known.length < 3 && Math.abs(kcal - calc) <= Math.max(10, kcal * 0.05)) {
     protein ??= 0; fat ??= 0; carbs ??= 0;
   } else if (kcal !== null && known.length === 2 && kcal > calc) {
@@ -588,7 +599,17 @@ async function passwordLogin(env, request, email, password, method = 'password')
 
 // ---------- router ----------
 
-export async function handleApi(request, env, path) {
+/** A write that carries a key (?rk=) runs once, and to the end even when the app is closed before the answer. */
+export async function handleApi(request, env, path, ctx) {
+  const rk = request.method === 'POST' && !path.startsWith('/auth') ? new URL(request.url).searchParams.get('rk') : null;
+  if (!rk || !/^[\w-]{8,64}$/.test(rk)) return route(request, env, path);
+  const user = await requireUser(env, request);
+  const work = once(request, env, user.id, rk, () => route(request, env, path));
+  ctx?.waitUntil(work.catch(() => {}));
+  return work;
+}
+
+async function route(request, env, path) {
   const method = request.method;
   const seg = path.split('/').filter(Boolean); // after /api
   const ok = (body = { ok: true }, status = 200) => json(request, body, status);
@@ -1004,8 +1025,12 @@ export async function handleApi(request, env, path) {
         const words = needle.split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 8);
         if (!words.length) return ok({ products: [] });
         const match = words.map((w) => `"${w.replace(/"/g, '')}"*`).join(' ');
-        const { results: hits } = await env.DB.prepare(`${PRODUCT_SELECT} WHERE p.id IN (SELECT rowid FROM products_fts WHERE products_fts MATCH ? LIMIT 3000) AND ${VISIBLE}
-          ORDER BY (p.source IS NOT NULL), p.name COLLATE NOCASE`).bind(uid, match, uid).all();
+        const [{ results: hits }, { results: eaten }] = await env.DB.batch([
+          env.DB.prepare(`${PRODUCT_SELECT} WHERE p.id IN (SELECT rowid FROM products_fts WHERE products_fts MATCH ? LIMIT 3000) AND ${VISIBLE}
+          ORDER BY (p.source IS NOT NULL), p.name COLLATE NOCASE`).bind(uid, match, uid),
+          env.DB.prepare('SELECT DISTINCT product_id AS id FROM diary_entries WHERE user_id = ? AND product_id IS NOT NULL').bind(uid),
+        ]);
+        const used = new Set(eaten.map((r) => r.id));
         const norm = (r) => fullName(r).toLowerCase().replace(/ё/g, 'е');
         // Best matches first (a single letter matches almost everything): the name starts with the query,
         // then a word in it does, then anywhere. The sort is stable, so ties stay alphabetical. At most 50 go out.
@@ -1014,10 +1039,12 @@ export async function handleApi(request, env, path) {
           if (r.name.toLowerCase().replace(/ё/g, 'е').startsWith(needle) || n.startsWith(needle)) return 0;
           return words.every((w) => n.split(/[^\p{L}\p{N}]+/u).some((t) => t.startsWith(w))) ? 1 : 2;
         };
-        // At the same match: the user's own products, then the shared library, then what other people added, then imported ones.
+        // First the user's own products, then the ones they have already logged, then the rest (the user's order, 2026-12-29).
+        const tier = (r) => (r.created_by === uid ? 0 : used.has(r.id) ? 1 : 2);
+        // At the same match: the shared library, then what other people added, then imported ones.
         const kind = (r) => (r.created_by === uid ? 0 : r.source !== null ? 3 : r.created_by === null ? 1 : 2);
-        const ranked = hits.map((r) => [rank(r), kind(r), r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([x, , r]) => [x, r]);
-        return ok({ products: ranked.slice(0, 50).map(([, r]) => productOut(r)) });
+        const ranked = hits.map((r) => [tier(r), rank(r), kind(r), r]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+        return ok({ products: ranked.slice(0, 50).map(([, , , r]) => ({ ...productOut(r), used: used.has(r.id) })) });
       }
       // Browsing: the user's own products (?mine=1, newest first), or the base library — most used first; ?limit=N.
       const bit = meal ? MEAL_BITS[oneOf(meal, 'meal', MEALS)] : 15;

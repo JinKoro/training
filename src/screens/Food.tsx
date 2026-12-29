@@ -18,8 +18,8 @@ const COPY_ICON = 'M8 8h11v11H8zM5 16V5h11';
 const RATIO_ICON = 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4';
 const TRASH_ICON = 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3';
 
-async function deleteEntry(e: Entry) {
-  try { await api('DELETE', `/diary/${e.id}`); invalidate('/diary'); toast(`Удалено: ${e.name}`); } catch (err) { toast(errText(err)); }
+async function deleteEntry(e: Entry): Promise<boolean> {
+  try { await api('DELETE', `/diary/${e.id}`); invalidate('/diary'); toast(`Удалено: ${e.name}`); return true; } catch (err) { toast(errText(err)); return false; }
 }
 
 const OPEN = 72; // width of the revealed trash button
@@ -33,7 +33,7 @@ const EASE = 'cubic-bezier(.22,.9,.24,1)';
  * While the finger moves, styles are written straight to the DOM (no React re-render per frame) for smoothness.
  * A tap opens the entry, or closes the row when the button is showing.
  */
-export function SwipeToDelete({ children, onDelete, onTap }: { children: React.ReactNode; onDelete: () => void; onTap: () => void }) {
+export function SwipeToDelete({ children, onDelete, onTap }: { children: React.ReactNode; /** Resolves to false when it could not be deleted: the row comes back. */ onDelete: () => void | Promise<boolean>; onTap: () => void }) {
   const wrap = useRef<HTMLDivElement>(null);
   const row = useRef<HTMLButtonElement>(null);
   const bin = useRef<HTMLButtonElement>(null);
@@ -69,7 +69,14 @@ export function SwipeToDelete({ children, onDelete, onTap }: { children: React.R
       el.style.height = `${el.offsetHeight}px`;
       requestAnimationFrame(() => { el.style.transition = `height .32s ${EASE}, opacity .32s ${EASE}, margin .32s ${EASE}`; el.style.height = '0px'; el.style.opacity = '0'; });
     }, 260);
-    setTimeout(onDelete, 600);
+    setTimeout(() => {
+      void Promise.resolve(onDelete()).then((ok) => {
+        if (ok !== false) return;
+        busy.current = false;
+        el.style.height = ''; el.style.opacity = '';
+        paint(0, true);
+      });
+    }, 600);
   };
   return (
     <div ref={wrap} style={{ position: 'relative', overflow: 'hidden', borderRadius: 12 }}>
@@ -98,6 +105,7 @@ export function SwipeToDelete({ children, onDelete, onTap }: { children: React.R
           const x = target.current;
           if (-x > s.w * 0.5) remove(); else paint(-x > OPEN / 2 ? -(OPEN + GAP) : 0, true);
         }}
+        onTouchCancel={() => { start.current = null; moved.current = false; cancelAnimationFrame(frame.current); if (!busy.current) paint(0, true); }}
         onClick={() => { if (moved.current) { moved.current = false; return; } if (pos.current !== 0) paint(0, true); else onTap(); }}>
         {children}
       </button>

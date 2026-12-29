@@ -564,7 +564,7 @@ test.describe('Food diary', () => {
     await page.getByLabel('Название').fill('Вяленая говядина');
     await page.getByLabel('Белки, г').fill('50');
     await page.getByRole('button', { name: 'Сканировать' }).click();
-    await expect(page.getByText(/Наведите на штрихкод|Нет доступа к камере/)).toBeVisible();
+    await expect(page.getByText(/Наведите на штрихкод|Нет доступа к камере/).first()).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`#/food/${D}/new-product/snack/-$`));
     await page.getByRole('button', { name: 'Закрыть' }).click();
     await expect(page.getByLabel('Название')).toHaveValue('Вяленая говядина');

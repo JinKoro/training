@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { parseLabel } from '../../src/lib/label';
 // @ts-expect-error plain JS worker module
 import { fixLabelNumbers } from '../../worker/src/api.js';
+
+describe('parseLabel (on-phone reading): kcal and kJ', () => {
+  it.each([
+    ['Энергетическая ценность 1046 кДж / 250 ккал', 250], ['250 ккал/1046 кДж', 250], ['кДж/ккал: 1046/250', 250], ['Energy 450 kJ (108 kcal)', 108],
+    ['Энергетическая ценность 1046 кДж', 250], ['Энергия, кДж: 450', 107.6], ['ккал: 250', 250], ['белки 5', null],
+  ])('%s → %s', (text, kcal) => { expect(parseLabel(text).kcal).toBe(kcal); });
+});
 
 describe('fixLabelNumbers (label photo sanity checks)', () => {
   it('turns a kJ figure read as kcal into kcal (Heinz ketchup: 450 kJ / 110 kcal)', () => {
@@ -25,7 +33,21 @@ describe('fixLabelNumbers (label photo sanity checks)', () => {
     // the rest would go past 100 g
     expect(fixLabelNumbers({ kcal: 800, protein: 40, fat: 40, carbs: null }).carbs).toBeNull();
   });
-  it('drops an impossible kcal that is not a kJ figure', () => {
-    expect(fixLabelNumbers({ kcal: 2130, protein: null, fat: null, carbs: null }).kcal).toBeNull();
+  it('drops an impossible kcal that the macros do not explain as kJ either', () => {
+    expect(fixLabelNumbers({ kcal: 2130, protein: 1, fat: 1, carbs: 1 }).kcal).toBeNull();
+  });
+  it('an impossible kcal with no macros to check against is kJ', () => {
+    expect(fixLabelNumbers({ kcal: 2130, protein: null, fat: null, carbs: null }).kcal).toBe(509.1);
+  });
+  it('only kJ on the label → converted', () => {
+    expect(fixLabelNumbers({ kcal: null, kj: 1046, protein: 10, fat: 10, carbs: 30 }).kcal).toBe(250);
+    expect(fixLabelNumbers({ kcal: null, kj: 450, protein: null, fat: null, carbs: null }).kcal).toBe(107.6);
+  });
+  it('both printed: kcal stays; the same number twice or the two swapped → put right', () => {
+    const m = { protein: null, fat: null, carbs: null };
+    expect(fixLabelNumbers({ kcal: 250, kj: 1046, ...m }).kcal).toBe(250);
+    expect(fixLabelNumbers({ kcal: 450, kj: 450, ...m }).kcal).toBe(107.6);
+    expect(fixLabelNumbers({ kcal: 1046, kj: 250, ...m }).kcal).toBe(250);
+    expect(fixLabelNumbers({ kcal: 250, kj: 250, protein: 10, fat: 10, carbs: 30 }).kcal).toBe(250); // the macros say it is kcal
   });
 });

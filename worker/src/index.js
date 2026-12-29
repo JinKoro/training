@@ -5,13 +5,13 @@ import { handleApi } from './api.js';
 export { RestTimer } from './timer.js';
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') return new Response(null, { headers: corsHeaders(request) });
     if (!isAllowedOrigin(request)) return json(request, { error: 'forbidden' }, 403);
 
     const { pathname } = new URL(request.url);
     try {
-      if (pathname.startsWith('/api/')) return await handleApi(request, env, pathname.slice(4));
+      if (pathname.startsWith('/api/')) return await handleApi(request, env, pathname.slice(4), ctx);
       if (request.method === 'POST' && ['/start', '/stop', '/status'].includes(pathname)) {
         return await handleTimer(request, env, pathname);
       }

@@ -55,6 +55,8 @@ export interface FoodItem {
   title?: string; brand?: string | null;
   /** Author of a product (null = shared base library). */
   createdBy?: number | null;
+  /** From the search: the user has logged this product before. */
+  used?: boolean;
   /** From /food/recent?meal=: amount and date of the latest such entry. */
   lastGrams?: number; lastDate?: string;
 }

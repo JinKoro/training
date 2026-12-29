@@ -32,7 +32,9 @@ import { MeasureScreen, MetricChartScreen } from './screens/Measures';
 import { NormsScreen, PasswordScreen, ProfileEditScreen, ProfileScreen, RecalcScreen, BodyScreen, DeleteAccountScreen } from './screens/Profile';
 
 function useWide() {
-  const q = '(min-width: 900px)';
+  // A big phone on its side is wider than 900 px too, but it stays a phone: switching to the desktop layout and back
+  // rebuilt the whole screen (what was typed was lost) and left taps landing in the wrong place.
+  const q = '(min-width: 900px) and (min-height: 500px), (min-width: 900px) and (hover: hover) and (pointer: fine)';
   const [wide, setWide] = useState(() => window.matchMedia(q).matches);
   useEffect(() => {
     const m = window.matchMedia(q);
@@ -181,7 +183,7 @@ function Routes({ r }: { r: string[] }) {
     case 'progress': return <ExerciseProgressScreen id={Number(b)} />;
     case 'food':
       if (c === 'add') return <AddFoodScreen date={b} meal={d} />;
-      if (c === 'item') return <ItemScreen date={b} type={d as 'product' | 'dish'} id={Number(e)} meal={r[5]} />;
+      if (c === 'item') return <ItemScreen key={`${d}${e}`} date={b} type={d as 'product' | 'dish'} id={Number(e)} meal={r[5]} />;
       if (c === 'new-product') return <ProductNewScreen date={b} meal={d} barcode={e} />;
       if (c === 'dish') return <DishNewScreen key={`${e ?? ''}${r[5] ?? ''}`} date={b} meal={d} from={e} editId={Number(r[5]) || undefined} />;
       if (c === 'scan') return <ScanScreen date={b} meal={d} />;

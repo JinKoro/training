@@ -52,9 +52,11 @@ export async function readLabel(file: File, onProgress?: (pct: number) => void):
     if (e instanceof LabelQuotaError) throw e;
   }
   onProgress?.(0);
-  // On-phone OCR is the fallback only; if it can't run (memory, engine download), report "nothing read", not an error.
-  try { return await readLabelOnPhone(file, onProgress); }
-  catch { return { protein: null, fat: null, carbs: null, kcal: null, text: '' }; }
+  // On-phone OCR is the fallback only; if it can't run (memory, engine download) or takes over a minute, report
+  // "nothing read", not an error.
+  try {
+    return await Promise.race([readLabelOnPhone(file, onProgress), new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 60_000))]);
+  } catch { return { protein: null, fat: null, carbs: null, kcal: null, text: '' }; }
 }
 
 async function readLabelOnPhone(file: File, onProgress?: (pct: number) => void): Promise<LabelMacros> {
@@ -82,8 +84,12 @@ export function parseLabel(raw: string): Omit<LabelMacros, 'text'> {
     return Number.isFinite(v) && v <= 100 ? Math.round(v * 100) / 100 : null;
   };
   // "250 ккал" / "1046 кДж / 250 kcal" (kcal reads as «ксаl» after the look-alike swap); else "ккал: 250".
-  const kc = t.match(/(?:^|[^\d.,])(\d{1,3}(?:[.,]\d{1,2})?)\s*к[кс]а[лl]/) ?? t.match(/к[кс]а[лl][^0-9]{0,12}?(\d{1,3}(?:[.,]\d{1,2})?)/);
-  const kv = kc ? Number(kc[1].replace(',', '.')) : NaN;
+  // «кДж/ккал: 1046/250»: the second number. Only kJ printed → converted (kJ reads as «кj» after the swap).
+  const kc = t.match(/(?:^|[^\d.,])(\d{1,3}(?:[.,]\d{1,2})?)\s*к[кс]а[лl]/)
+    ?? t.match(/(?:кдж|кj)\s*[/(,]\s*к[кс]а[лl][^0-9]{0,12}?\d{1,4}(?:[.,]\d{1,2})?\s*[/(]\s*(\d{1,3}(?:[.,]\d{1,2})?)(?!\d)/)
+    ?? t.match(/к[кс]а[лl][^0-9]{0,12}?(\d{1,3}(?:[.,]\d{1,2})?)(?!\d)/);
+  const kj = kc ? null : t.match(/(?:^|[^\d.,])(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:кдж|кj)/) ?? t.match(/(?:кдж|кj)[^0-9]{0,12}?(\d{1,4}(?:[.,]\d{1,2})?)(?!\d)/);
+  const kv = kc ? Number(kc[1].replace(',', '.')) : kj ? Number(kj[1].replace(',', '.')) / 4.184 : NaN;
   const kcal = Number.isFinite(kv) && kv <= 900 ? Math.round(kv * 10) / 10 : null;
   return { protein: after(/белк|белок/), fat: after(/жир/), carbs: after(/углевод/), kcal };
 }

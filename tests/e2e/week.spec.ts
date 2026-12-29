@@ -128,7 +128,7 @@ test.describe('Week screen', () => {
     await createProgram(user.token, { name: 'Выбор', weeks: 1, days: { 5: [{ name: 'Жим штанги лёжа', sets: 2, reps: '5', kg: '40' }], 6: [{ name: 'Приседания со штангой', sets: 2, reps: '5', kg: '60' }] } });
     await open(page, `day/${D}`);
     // a slow server: the press must show at once on that one button only
-    await page.route('**/api/workouts', async (r) => { if (r.request().method() === 'POST') await new Promise((ok) => setTimeout(ok, 800)); await r.continue(); });
+    await page.route('**/api/workouts*', async (r) => { if (r.request().method() === 'POST') await new Promise((ok) => setTimeout(ok, 800)); await r.continue(); });
     const sat = page.locator('.card', { hasText: 'Суббота · 1 упражнение' }), sun = page.locator('.card', { hasText: 'Воскресенье · 1 упражнение' });
     const gets: string[] = [];
     page.on('request', (r) => { if (r.method() === 'GET' && /\/api\/workouts\/\d+$/.test(r.url())) gets.push(r.url()); });

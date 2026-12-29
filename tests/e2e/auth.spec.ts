@@ -186,7 +186,7 @@ test.describe('Registration wizard', () => {
     await page.getByRole('button', { name: 'Пропустить', exact: true }).click();
     await expect(page).toHaveURL(/#\/week/);
     await open(page, 'profile/body');
-    await expect(page.getByText('58 кг')).toBeVisible();
+    await expect(page.getByText('58 кг').first()).toBeVisible();
     await expect(page.getByText('165')).toBeVisible();
     await expect(page.getByText('Женщина · 31 год')).toBeVisible();
 
@@ -205,7 +205,7 @@ test.describe('Registration wizard', () => {
     await expect(page).toHaveURL(/#\/week/);
     await expect(page.getByText('План калорий не задан')).toBeVisible();
     await open(page, 'profile/body');
-    await expect(page.getByText('22 %')).toBeVisible();
+    await expect(page.getByText('22 %').first()).toBeVisible();
   });
 });
 

@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { inFlight } from './lib/api';
 import '@fontsource-variable/onest';
 import './styles.css';
 
@@ -26,7 +27,13 @@ function syncAppHeight() {
   root.setProperty('--app-h', `${h}px`);
   root.setProperty('--app-top', `${kb ? vv!.offsetTop : 0}px`);
   // The tab bar would ride on top of the keyboard: hide it while typing.
-  document.documentElement.toggleAttribute('data-kb', kb && vv!.height < window.screen.height * 0.8);
+  // iOS keeps screen.height the portrait one on its side, which hid the menu there with no keyboard up.
+  const { width: sw, height: sh } = window.screen;
+  const screenH = matchMedia('(orientation: landscape)').matches ? Math.min(sw, sh) : Math.max(sw, sh);
+  document.documentElement.toggleAttribute('data-kb', kb && vv!.height < screenH * (sw > sh || screenH < 500 ? 0.7 : 0.8));
+  // The phone shell never scrolls the page itself. A scroll left over from a rotation or the keyboard shifts where
+  // iOS takes taps against what is drawn: the menu is seen but does not react.
+  if (!kb && document.querySelector('.shell-m') && (window.scrollY !== 0 || window.scrollX !== 0)) window.scrollTo(0, 0);
   // The shell just got shorter: bring the field back into view inside the scrolling area (only on a change, so
   // scrolling the form with the keyboard up is left alone).
   if (kb && h !== lastH) requestAnimationFrame(() => el!.scrollIntoView({ block: 'nearest' }));
@@ -47,6 +54,20 @@ window.visualViewport?.addEventListener('scroll', syncAppHeight);
 document.addEventListener('focusin', syncSoon);
 document.addEventListener('focusout', () => setTimeout(syncSoon, 50));
 screen.orientation?.addEventListener?.('change', syncSoon);
+/**
+ * After a rotation iOS can keep the old tap areas of fixed elements although they are drawn in the new place. Laying
+ * the shell out anew once the turn has settled (a pixel shorter for one frame) makes it take them again.
+ */
+function relayout() {
+  document.documentElement.style.setProperty('--app-h', `${Math.max(1, lastH - 1)}px`);
+  requestAnimationFrame(() => requestAnimationFrame(syncAppHeight));
+}
+let turned = 0;
+matchMedia('(orientation: portrait)').addEventListener('change', () => {
+  syncSoon();
+  clearTimeout(turned);
+  turned = window.setTimeout(() => { relayout(); turned = window.setTimeout(relayout, 700); }, 400);
+});
 // No zooming the app: iOS ignores user-scalable=no for pinch, so the pinch gesture itself is cancelled (Safari's
 // gesture events), and two fingers on the screen never scale the page; double-tap zoom is off via touch-action.
 for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
@@ -100,6 +121,10 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
 
+let started = false; // at launch nothing is lost by a reload
+/** In the middle of something: a form being filled (the camera for a label photo also leaves the app and returns) or a request on its way. */
+const busyNow = () => started && (inFlight() > 0
+  || /new-product|product-edit|\/dish\/|\/item\/|\/scan|\/edit|\/new|workout|recalc|measure|password|register|start/.test(location.hash));
 /**
  * The installed app keeps showing an old build for a while (Pages caches index.html for 10 minutes and iOS holds
  * on to the page). On launch and on return to the app, look for a newer build and reload into it.
@@ -109,11 +134,11 @@ async function checkForUpdate() {
     const html = await (await fetch(`${import.meta.env.BASE_URL}index.html`, { cache: 'no-store' })).text();
     const latest = html.match(/assets\/index-[\w-]+\.js/)?.[0];
     const current = [...document.scripts].map((x) => x.src).find((src) => /assets\/index-[\w-]+\.js/.test(src));
-    if (latest && current && !current.includes(latest)) location.reload();
+    if (latest && current && !current.includes(latest) && !busyNow()) location.reload();
   } catch { /* offline: keep the current build */ }
 }
 if (import.meta.env.PROD) {
-  void checkForUpdate();
+  void checkForUpdate().finally(() => { started = true; });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkForUpdate(); });
 }
 

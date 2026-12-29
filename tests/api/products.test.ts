@@ -281,10 +281,16 @@ describe('products: search', () => {
     await ownProduct(a, { name: `Пшёнка ${t} моя` });
     const list = names(await a.get(`/products?q=${encodeURIComponent(`пшенка ${t}`)}`));
     expect(list).toEqual([`Пшёнка ${t} моя`, `Пшёнка ${t} чужая`]);
-    // a better match still wins: a name starting with the query before an own one that only contains it
+    // own ones first even when another name matches better; after them what was logged before, then the rest
     await ownProduct(b, { name: `Кукурузка ${t}`, barcode: ean0() });
     await ownProduct(a, { name: `Каша кукурузка ${t}` });
-    expect(names(await a.get(`/products?q=${encodeURIComponent(`кукурузка ${t}`)}`))[0]).toBe(`Кукурузка ${t}`);
+    const other = await ownProduct(b, { name: `Хлопья кукурузка ${t}`, barcode: ean0() });
+    const url = `/products?q=${encodeURIComponent(`кукурузка ${t}`)}`;
+    expect(names(await a.get(url)).slice(0, 2)).toEqual([`Каша кукурузка ${t}`, `Кукурузка ${t}`]);
+    await a.post('/diary', { date: new Date().toISOString().slice(0, 10), meal: 'lunch', itemType: 'product', itemId: other.id, grams: 100, portions: null });
+    const r = await a.get(url);
+    expect(names(r)).toEqual([`Каша кукурузка ${t}`, `Хлопья кукурузка ${t}`, `Кукурузка ${t}`]);
+    expect(r.body.products.map((p: { used: boolean }) => p.used)).toEqual([false, true, false]);
   });
 
   it('weird input never crashes: quotes, FTS operators, punctuation only, very long', async () => {

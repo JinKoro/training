@@ -5,12 +5,12 @@ import { api, ApiError } from '../lib/api';
 import { MEALS, MEAL_IN, MEAL_RU, fmt, fmtG, gramsIn, fmtKcal, isPer100, kcal, kcal100, kcalAt, kcalTenths, macroLine, macrosFit, sumKcal } from '../lib/calc';
 import { addDays, dayMonth, diffDays, isDayStr, today } from '../lib/dates';
 import { getCamera, parkCamera } from '../lib/camera';
-import { invalidate, useQuery, forget } from '../lib/query';
+import { invalidate, seed, useQuery, forget } from '../lib/query';
 import { go, onBackClick, replace } from '../lib/router';
 import type { Entry, FoodItem, Meal } from '../lib/types';
 import { FOOD_CATS, SUB_INFO, guessSub } from '../lib/categories';
 import { FoodArt, Icon } from '../art';
-import { AmountInput, ErrorBox, MoreButton, Screen, Sheet, Skeleton, TOAST_MS, errText, menuRow, toast } from '../ui';
+import { AmountInput, ErrorBox, MoreButton, Screen, Sheet, Skeleton, Spinner, TOAST_MS, errText, menuRow, toast } from '../ui';
 import { SearchInput } from './ExercisePicker';
 import { AmountSheet, SwipeToDelete, Tiles } from './Food';
 
@@ -172,7 +172,10 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
   const recent = useQuery<{ items: FoodItem[] }>(`/food/recent?meal=${m}&date=${d}`);
   const yday = useQuery<{ entries: Entry[] }>(tab === 'yesterday' ? `/diary?from=${y}&to=${y}` : null);
   // Search from the first letter (the server ranks and caps the hits); the previous hits stay while the next ones load.
-  const hits = useQuery<{ products: FoodItem[] }>(s ? `/products?q=${encodeURIComponent(s)}` : null, { keep: true });
+  // A short pause in typing sends it, not every letter: a queue of searches held up everything after them.
+  const [asked, setAsked] = useState(s);
+  useEffect(() => { if (!s) { setAsked(''); return; } const t = window.setTimeout(() => setAsked(s), 200); return () => clearTimeout(t); }, [s]);
+  const hits = useQuery<{ products: FoodItem[] }>(s && asked ? `/products?q=${encodeURIComponent(asked)}` : null, { keep: true });
   const mine = useQuery<{ products: FoodItem[] }>(!s && tab === 'library' ? `/products?mine=1&limit=${LIB_MINE}` : null);
   const dishes = useQuery<{ dishes: FoodItem[] }>(ing ? null : '/dishes');
   const curTab: Tab = ing && tab === 'dishes' ? 'recent' : tab;
@@ -192,16 +195,20 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
   };
   const newProduct = `#/food/${d}/new-product/${m}/${encodeURIComponent(s ? `name:${s}` : '-')}`;
 
+  // Not loaded: the reason and «Повторить», not a skeleton for ever.
+  const wait = (x: { error: unknown; reload: () => Promise<void> }, k: number) => (x.error ? <ErrorBox error={x.error} retry={() => void x.reload()} /> : <Skeleton n={k} />);
   let body: React.ReactNode;
   if (s) {
     const low = s.toLowerCase().replace(/ё/g, 'е');
-    // Best match first; at the same match the user's dishes, then their own products, the shared library, then other people's.
+    // The user's own dishes and products that match go first, then products they have logged before, then the rest;
+    // inside each the best match first, at the same match dishes, own products, the shared library, other people's.
     const kindOf = (it: FoodItem) => (it.type === 'dish' ? 0 : it.createdBy === me.user.id ? 1 : it.createdBy == null ? 2 : 3);
+    const tierOf = (it: FoodItem, r: number) => (r > 1 ? 2 : kindOf(it) <= 1 ? 0 : it.used ? 1 : 2);
     const all = ing ? hits.data?.products
-      : hits.data && dishes.data ? [...dishes.data.dishes.filter((x) => x.name.toLowerCase().replace(/ё/g, 'е').includes(low)), ...hits.data.products] : undefined;
-    const found = all?.map((it, i) => ({ it, i, r: matchRank([it.name, it.title ?? it.name], low), k: kindOf(it) }))
-      .sort((a, b) => a.r - b.r || a.k - b.k || a.i - b.i).map((x) => x.it);
-    body = !found ? <Skeleton n={4} /> : (
+      : hits.data && (dishes.data || dishes.error) ? [...(dishes.data?.dishes ?? []).filter((x) => x.name.toLowerCase().replace(/ё/g, 'е').includes(low)), ...hits.data.products] : undefined;
+    const found = all?.map((it, i) => { const r = matchRank([it.name, it.title ?? it.name], low); return { it, i, r, k: kindOf(it), t: tierOf(it, r) }; })
+      .sort((a, b) => a.t - b.t || a.r - b.r || a.k - b.k || a.i - b.i).map((x) => x.it);
+    body = !found ? wait(hits, 4) : (
       <div className="col" style={{ gap: 4 }}>
         {found.map((it) => <ItemRow key={`${it.type}${it.id}`} it={it} href={itemHref(it)} onPick={pickOf(it)} onOpen={remember} sub={`${subtitle(it)}${it.type !== 'product' ? '' : it.createdBy === me.user.id ? ' · мой продукт' : it.base === false ? ' · добавлен пользователем' : ''}`} />)}
         {!found.length ? <span className="muted" style={{ padding: '12px 0' }}>Ничего не нашлось</span> : null}
@@ -228,14 +235,14 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
     );
   } else if (curTab === 'recent') {
     const items = recent.data?.items.filter((it) => !ing || it.type === 'product');
-    body = !items ? <Skeleton n={4} /> : items.length ? (
+    body = !items ? wait(recent, 4) : items.length ? (
       <div className="col" style={{ gap: 4 }}>
         {items.map((it) => <ItemRow key={`${it.type}${it.id}`} it={it} href={itemHref(it)} onPick={pickOf(it)} sub={`${WHEN(it.lastDate!, d)} · ${gramsText(it, it.lastGrams!)} · ${fmt(kcalAt(it, it.lastGrams!))} ккал`} onAdd={quick(it, it.lastGrams!)} rowKey={rowKey(it)} />)}
       </div>
     ) : <div className="empty">За последние 3 дня {MEAL_GEN_PL[m]} не было</div>;
   } else if (curTab === 'yesterday') {
     const entries = yday.data?.entries.filter((e) => !ing || !e.dishId);
-    body = !entries ? <Skeleton n={4} /> : entries.length ? (
+    body = !entries ? wait(yday, 4) : entries.length ? (
       <div className="col" style={{ gap: 14 }}>
         {MEALS.map((mm) => {
           const list = entries.filter((e) => e.meal === mm);
@@ -258,7 +265,7 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
   } else if (curTab === 'library') {
     const own = mine.data?.products.slice(0, LIB_MINE);
     const toSearch = () => { searchRef.current?.querySelector('input')?.focus(); searchRef.current?.scrollIntoView({ block: 'center' }); };
-    body = !own ? <Skeleton n={3} /> : (
+    body = !own ? wait(mine, 3) : (
       <div className="col" style={{ gap: 4 }}>
         {own.map((it) => <ItemRow key={it.id} it={it} href={itemHref(it)} onPick={pickOf(it)} />)}
         <div className="card col" style={{ marginTop: own.length ? 10 : 4, gap: 6, alignItems: 'flex-start' }}>
@@ -271,7 +278,7 @@ function AddPanel({ date: d, meal: m, ing }: { date: string; meal: Meal; ing?: I
     const list = dishes.data?.dishes.filter((x) => !x.meals || x.meals.includes(m));
     // Dishes tagged for other meals stay findable below, with the meals they are for.
     const other = dishes.data?.dishes.filter((x) => x.meals && !x.meals.includes(m)) ?? [];
-    body = !list ? <Skeleton n={3} /> : (
+    body = !list ? wait(dishes, 3) : (
       <div className="col" style={{ gap: 4 }}>
         <a className="btn ghost" href={`#/food/${d}/dish/${m}`} style={{ height: 48, borderRadius: 18, fontSize: 15, marginBottom: 6 }}>+ Новое блюдо</a>
         {list.map((it) => <ItemRow key={it.id} it={it} href={itemHref(it)} />)}
@@ -676,6 +683,7 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
         ? await api<{ product: FoodItem }>('PUT', `/products/${edit.id}`, body)
         : await api<{ product: FoodItem }>('POST', '/products', body);
       invalidate('/products', '/food/recent', '/diary');
+      seed(`/products/${product.id}`, { product }); // its weight screen opens at once, with nothing to load
       onSaved(product);
       if (compact) { setF(EMPTY_DRAFT); setPicked(null); }
     } catch (e) {
@@ -766,7 +774,7 @@ function ProductForm({ barcode: initialBarcode, name: initialName, onSaved, comp
       {!edit ? <span className="muted" style={{ fontSize: 14 }}>{f.barcode.trim() || me.user.role === 'admin'
         ? 'Продукт попадёт в общую библиотеку и будет находиться через поиск.'
         : 'Без штрихкода продукт будет только вашим: другие его не увидят.'}</span> : null}
-      <button className={compact ? 'btn small' : 'btn big'} disabled={!valid || busy} onClick={save}>{edit ? 'Сохранить' : compact ? 'Сохранить в библиотеку' : 'Сохранить и выбрать вес'}</button>
+      <button className={compact ? 'btn small' : 'btn big'} disabled={!valid || busy} aria-busy={busy} onClick={save}>{busy ? <Spinner /> : edit ? 'Сохранить' : compact ? 'Сохранить в библиотеку' : 'Сохранить и выбрать вес'}</button>
     </div>
   );
 }
@@ -961,7 +969,7 @@ function DishForm({ title, cancel, draft, setDraft, onAddIngredient, onSaved, ed
     closeIng();
   };
   const removeIng = () => { if (edit === null) return; patch({ ings: ings.filter((_, j) => j !== edit) }); closeIng(); };
-  const done = <button className={wide ? 'btn small' : 'btn big'} disabled={!valid || busy} onClick={() => void save()}>Готово</button>;
+  const done = <button className={wide ? 'btn small' : 'btn big'} disabled={!valid || busy} aria-busy={busy} onClick={() => void save()}>{busy ? <Spinner /> : 'Готово'}</button>;
   return (
     <Screen className="modal" title={title} actions={<div className="row" style={{ gap: 10 }}><a className="btn sec small" href={cancel} onClick={onBackClick}>Отмена</a>{done}</div>}>
       {!wide ? <div className="navbar"><a className="link" href={cancel} onClick={onBackClick}>Отмена</a><b>{title}</b><span style={{ width: 60 }} /></div> : null}
@@ -1056,9 +1064,10 @@ export function ScanScreen({ date, meal, onCode: handOver, onClose }: { date?: s
       try {
         // In our library → straight to choosing grams; otherwise the new-product form with this barcode.
         const r = await api<{ product: FoodItem | null }>('GET', `/products?barcode=${encodeURIComponent(code)}`);
+        if (cancelled) return; // closed while looking it up: stay where the user went
         if (r.product) replace('food', d, 'item', 'product', r.product.id, m);
         else replace('food', d, 'new-product', m, code);
-      } catch (e) { toast(errText(e)); busyRef.current = false; setBusy(false); }
+      } catch (e) { if (cancelled) return; toast(errText(e)); busyRef.current = false; setBusy(false); }
     };
     onCodeRef.current = onCode;
     (async () => {

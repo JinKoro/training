@@ -50,6 +50,7 @@ export function Sheet({ open, onClose, children, label }: { open: boolean; onClo
         onTouchStart={(e) => { if ((e.currentTarget.scrollTop ?? 0) <= 0) setStartY(e.touches[0].clientY); }}
         onTouchMove={(e) => { if (startY !== null) setDy(Math.max(0, e.touches[0].clientY - startY)); }}
         onTouchEnd={() => { if (dy > 90) onClose(); setStartY(null); setDy(0); }}
+        onTouchCancel={() => { setStartY(null); setDy(0); }} // a rotation or a system gesture took the finger over
       >
         <div className="grab" />
         {children}

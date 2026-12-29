@@ -4,6 +4,8 @@ import { api } from './api';
 /** Minimal cached GET hook: stale-while-revalidate, global invalidation by path prefix. */
 type Entry = { data?: unknown; error?: unknown; promise?: Promise<void>; at: number; gen: number };
 const cache = new Map<string, Entry>();
+/** How many hooks on the screen show each path. */
+const mounted = new Map<string, number>();
 const listeners = new Set<() => void>();
 let version = 0;
 const emit = () => { version += 1; listeners.forEach((l) => l()); };
@@ -42,14 +44,26 @@ export function useQuery<T>(path: string | null, opts?: { keep?: boolean }): { d
   const data = entry?.data ?? (opts?.keep && path && !entry?.error ? last.current : undefined);
   useEffect(() => {
     if (!path) return;
+    mounted.set(path, (mounted.get(path) ?? 0) + 1);
     const e = cache.get(path);
     if (!e || (!e.promise && Date.now() - e.at > 15_000)) void load(path);
+    return () => { const n = (mounted.get(path) ?? 1) - 1; if (n > 0) mounted.set(path, n); else mounted.delete(path); };
   }, [path]);
-  const reload = useCallback(() => (path ? load(path) : Promise.resolve()), [path]);
+  // «Повторить»: the error gives way to the loading look at once, so the tap is seen to work.
+  const reload = useCallback(() => {
+    if (!path) return Promise.resolve();
+    const e = cache.get(path);
+    const p = load(path);
+    if (e?.error) { e.error = undefined; emit(); }
+    return p;
+  }, [path]);
+  // No connection while refreshing something already shown: keep showing it, not an error page over it.
+  const st = (entry?.error as { status?: number } | undefined)?.status;
+  const error = entry?.data !== undefined && (st === 0 || (st ?? 0) >= 500) ? undefined : entry?.error;
   return {
     data: data as T | undefined,
-    error: entry?.error,
-    loading: !!path && !data && !entry?.error,
+    error,
+    loading: !!path && !data && !error,
     reload,
   };
 }
@@ -70,11 +84,24 @@ export function invalidate(...prefixes: string[]): Promise<void> {
   const loads: Promise<void>[] = [];
   for (const key of cache.keys()) {
     if (prefixes.some((p) => key.startsWith(p))) {
+      // Searches typed earlier are dropped, not refetched: there is one per typed letter, and dozens of them at once
+      // held up the request the user was waiting for.
+      if (key.startsWith('/products?q=') && !mounted.has(key)) { cache.delete(key); continue; }
       cache.get(key)!.at = 0;
       loads.push(load(key, true));
     }
   }
   return Promise.all(loads).then(() => {});
+}
+
+/** Back online or back in the app: load again what is on the screen and failed to load or refresh. */
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const again = () => {
+    if (document.hidden) return;
+    for (const key of mounted.keys()) { const e = cache.get(key); if (e && !e.promise && (e.error || e.at === 0)) void load(key); }
+  };
+  window.addEventListener('online', again);
+  document.addEventListener('visibilitychange', again);
 }
 
 export function clearCache() { cache.clear(); emit(); }

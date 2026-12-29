@@ -166,7 +166,7 @@ html:has(.shell-m) body, html:has(.shell-m) #root { min-height: 0; height: 0; }
 .shell-d .sheet .grab, .sheet.desk .grab { display: none; }
 
 /* ---------- nav ---------- */
-.tabbar { flex: none; position: relative; z-index: 20; background: var(--side); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(5, 1fr); padding: 10px 6px max(16px, var(--safe-bottom)); }
+.tabbar { flex: none; position: relative; z-index: 20; background: var(--side); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(5, 1fr); padding: 10px max(6px, env(safe-area-inset-right)) max(16px, var(--safe-bottom)) max(6px, env(safe-area-inset-left)); }
 html[data-kb] .tabbar { display: none; }
 .tabbar a { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; font-weight: 800; color: var(--muted); }
 .tabbar a > span { width: 44px; height: 30px; border-radius: 15px; display: flex; align-items: center; justify-content: center; }
