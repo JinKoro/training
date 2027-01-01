@@ -188,7 +188,7 @@ test.describe('Registration wizard', () => {
     await open(page, 'profile/body');
     await expect(page.getByText('58 кг').first()).toBeVisible();
     await expect(page.getByText('165')).toBeVisible();
-    await expect(page.getByText('Женщина · 31 год')).toBeVisible();
+    await expect(page.getByText(new RegExp(`Женщина · ${new Date().getUTCFullYear() - 1995} (год|года|лет)$`))).toBeVisible(); // born on 1 January
 
     await page.evaluate(() => localStorage.removeItem('podhod-token'));
     await page.reload();
@@ -282,10 +282,14 @@ test.describe('Delete the account', () => {
   });
 });
 
-test('«Войти в демо-аккаунт» opens the shared account; no password or deleting in its profile', async ({ page }) => {
+test('the demo account has no button of its own; no password or deleting in its profile', async ({ page }) => {
   await fetch(`${API}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'test@podhod.test', password: 'password123', name: 'Демо' }) });
   await open(page, 'login');
-  await page.getByRole('button', { name: 'Войти в демо-аккаунт' }).click();
+  await expect(page.getByRole('button', { name: 'Войти через Google' })).toBeVisible();
+  await expect(page.getByText('демо-аккаунт')).toHaveCount(0);
+  await page.getByLabel('Почта').fill('test@podhod.test');
+  await page.locator('#li-pass').fill('password123');
+  await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await tab(page, 'Профиль').click();
   await expect(page.getByText('test@podhod.test')).toBeVisible();
   await expect(page.getByText('Удалить аккаунт')).toHaveCount(0);

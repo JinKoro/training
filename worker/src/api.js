@@ -637,7 +637,7 @@ const metricOf = (m) => (CIRCS.includes(m) || m in PROFILE_METRICS ? m : fail(40
 
 // ---------- sign-in ----------
 
-/** The shared demo account: anyone gets in without a password, so nobody may delete it or change its password. */
+/** The shared demo account (signed in with its password only): nobody may delete it or change its password. */
 const isDemo = (env, user) => !!env.DEMO_EMAIL && user.email === env.DEMO_EMAIL;
 
 /** The user for an e-mail and password, or 401; limits failed tries per e-mail and per address in LOGIN_WINDOW. */
@@ -713,12 +713,6 @@ async function route(request, env, path) {
       const email = String(body.email ?? '').trim().toLowerCase().slice(0, 200);
       const user = await passwordLogin(env, request, email, body.password);
       await logLogin(env, request, { userId: user.id, method: 'password', ok: true });
-      return ok({ token: await createSession(env, user.id) });
-    }
-    if (method === 'POST' && seg[1] === 'demo') {
-      const user = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(env.DEMO_EMAIL ?? '').first();
-      if (!user) fail(404, 'not_found');
-      await logLogin(env, request, { userId: user.id, method: 'demo', ok: true });
       return ok({ token: await createSession(env, user.id) });
     }
     if (method === 'POST' && seg[1] === 'google' && seg[2] === 'start') {
